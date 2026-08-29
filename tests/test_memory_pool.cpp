@@ -22,3 +22,26 @@ TEST_CASE("FixedSizePool alignment", "[pool]") {
     REQUIRE(reinterpret_cast<std::uintptr_t>(p) % 64 == 0);
     pool.deallocate(p);
 }
+
+#ifndef NDEBUG
+TEST_CASE("FixedSizePool rejects foreign pointer", "[pool][debug]") {
+    hmp::FixedSizePool pool(32);
+    int x = 0;
+    REQUIRE_THROWS_AS(pool.deallocate(&x), std::invalid_argument);
+}
+
+TEST_CASE("FixedSizePool rejects misaligned pool pointer", "[pool][debug]") {
+    hmp::FixedSizePool pool(32);
+    void* p = pool.allocate();
+    auto* misaligned = static_cast<char*>(p) + 1;
+    REQUIRE_THROWS_AS(pool.deallocate(misaligned), std::invalid_argument);
+    pool.deallocate(p);
+}
+
+TEST_CASE("FixedSizePool rejects double free", "[pool][debug]") {
+    hmp::FixedSizePool pool(32);
+    void* p = pool.allocate();
+    pool.deallocate(p);
+    REQUIRE_THROWS_AS(pool.deallocate(p), std::logic_error);
+}
+#endif

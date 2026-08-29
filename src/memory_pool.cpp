@@ -2,21 +2,67 @@
 
 #include <cstdlib>
 #include <new>
+#include <vector>
+
+#ifndef NDEBUG
 #include <stdexcept>
+#endif
+
+#ifdef _MSC_VER
+#include <malloc.h>
+#endif
 
 namespace hmp {
 
 namespace {
-// 从系统申请一个 chunk：blocks_per_chunk 个 block_size 字节的对齐块。
-// 使用 aligned_alloc（C++17+）保证对齐；返回的是需要由 free() 释放的原始块。
-void* alloc_chunk(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
+
+std::size_t chunk_byte_size(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
     std::size_t total = block_size * blocks_per_chunk;
-    // aligned_alloc 要求 size 为 alignment 的倍数。
     std::size_t rem = total % alignment;
     if (rem != 0) total += alignment - rem;
-    void* raw = aligned_alloc(alignment, total);
+    return total;
+}
+
+#ifndef NDEBUG
+bool pointer_in_chunk(const char* p, const char* chunk_begin, std::size_t chunk_size, std::size_t block_size) {
+    if (p < chunk_begin || p >= chunk_begin + chunk_size) {
+        return false;
+    }
+    const auto offset = static_cast<std::size_t>(p - chunk_begin);
+    return offset % block_size == 0;
+}
+
+bool owns_pointer(const void* p, const std::vector<void*>& chunks,
+                  std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
+    const auto* p_byte = static_cast<const char*>(p);
+    const std::size_t size = chunk_byte_size(block_size, blocks_per_chunk, alignment);
+    for (void* c : chunks) {
+        if (pointer_in_chunk(p_byte, static_cast<const char*>(c), size, block_size)) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif
+
+// 从系统申请一个 chunk：blocks_per_chunk 个 block_size 字节的对齐块。
+void* alloc_chunk(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
+    const std::size_t total = chunk_byte_size(block_size, blocks_per_chunk, alignment);
+#ifdef _MSC_VER
+    void* raw = _aligned_malloc(total, alignment);
+#else
+    void* raw = std::aligned_alloc(alignment, total);
+#endif
     if (!raw) throw std::bad_alloc();
     return raw;
+}
+
+void free_chunk(void* p) {
+#ifdef _MSC_VER
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
 }
 } // namespace
 
@@ -27,7 +73,7 @@ FixedSizePool::FixedSizePool(std::size_t block_size, std::size_t blocks_per_chun
 
 FixedSizePool::~FixedSizePool() {
     for (void* c : chunks_) {
-        free(c);
+        free_chunk(c);
     }
     chunks_.clear();
 }
@@ -63,12 +109,23 @@ void* FixedSizePool::allocate() {
     }
     stats_.alloc_count++;
     stats_.current_bytes += block_size_;
+#ifndef NDEBUG
+    outstanding_.insert(p);
+#endif
     return p;
 }
 
 void FixedSizePool::deallocate(void* p) {
     if (!p) return;
     std::lock_guard<std::mutex> lk(mu_);
+#ifndef NDEBUG
+    if (!owns_pointer(p, chunks_, block_size_, blocks_per_chunk_, alignment_)) {
+        throw std::invalid_argument("pointer does not belong to this pool");
+    }
+    if (outstanding_.erase(p) == 0) {
+        throw std::logic_error("double free or pointer was not allocated from this pool");
+    }
+#endif
     push_free(p);
     stats_.free_count++;
     stats_.current_bytes -= block_size_;

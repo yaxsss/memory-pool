@@ -24,6 +24,34 @@ ctest --test-dir build # unit tests
 ./build/pool_bench     # benchmark (requires libbenchmark-dev / brew install google-benchmark)
 ```
 
+## Sanitizers (ASan / UBSan)
+
+Use a **separate** build directory; always prefer **Debug** for sanitizer runs.
+
+**Linux / macOS (Clang, recommended — ASan + UBSan):**
+
+```bash
+cmake -S . -B build-asan \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_COMPILER=clang++ \
+  -DENABLE_SANITIZERS=ON
+cmake --build build-asan -j
+ctest --test-dir build-asan --output-on-failure
+```
+
+**Windows (MSVC — AddressSanitizer only):**
+
+Install the Visual Studio component **「使用 C++ 的 AddressSanitizer」** (C++ AddressSanitizer).  
+For full ASan + UBSan, use WSL/Linux with Clang (command above).
+
+```powershell
+cmake -S . -B build-asan -DENABLE_SANITIZERS=ON
+cmake --build build-asan --config Debug --target pool_tests
+ctest --test-dir build-asan -C Debug --output-on-failure
+```
+
+If the test executable fails with exit code `0xc0000135`, the ASan runtime DLL is missing — install the VS component or use WSL.
+
 ## Status
 
 Iteration v1 (single-threaded freelist + global lock) is in place. See [`PLAN.md`](PLAN.md) for the 14-day roadmap to a thread-cached, benchmark-backed portfolio-ready allocator.

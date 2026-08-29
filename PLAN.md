@@ -16,15 +16,15 @@ Profile 标题建议：`C++ Performance Engineer · Custom Allocators · Low-Lat
 
 - [x] 初始化工程：`CMakeLists.txt`(C++20)、`include/` `src/` `tests/` `examples/` `benchmark/` `.github/workflows/`
 - [x] 提交首个 commit：`feat: bootstrap C++20 memory pool skeleton`
-- [ ] 本地编译通过：`cmake -S . -B build && cmake --build build -j`
-- [ ] 跑通 `./build/pool_demo` 与 `ctest --test-dir build`
-- [ ] 注册/确认 GitHub 账号，新建仓库 `highperf_memory_pool`，推送当前工程
+- [x] 本地编译通过：`cmake -S . -B build && cmake --build build -j`
+- [x] 跑通 `./build/pool_demo` 与 `ctest --test-dir build`
+- [x] 注册/确认 GitHub 账号，新建仓库 `highperf_memory_pool`，推送当前工程
 - 学习点：理解 `aligned_alloc`、freelist 单链表、RAII 析构释放 chunks
 
 ## Day 2 — 让 v1 正确 + 安全
 
-- [ ] 为 `deallocate` 增加"指针是否属于本池"的调试校验（debug 模式下记录 chunk 区间）
-- [ ] 用 AddressSanitizer / UndefinedBehaviorSanizer 跑测试：`cmake -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined" ...`
+- [x] 为 `deallocate` 增加"指针是否属于本池"的调试校验（debug 模式下记录 chunk 区间）
+- [x] 用 AddressSanitizer / UndefinedBehaviorSanizer 跑测试：`-DENABLE_SANITIZERS=ON`（见 README Sanitizers 小节；CI `sanitizer` job）
 - [ ] 在 `PLAN.md` 记录一次 ASan 输出截图/日志（portfolio 证据）
 - 学习点：sanitizer 是 C++ freelance 信任锚，客户看到你能用 ASan 即加分
 

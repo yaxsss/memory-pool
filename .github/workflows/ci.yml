@@ -31,3 +31,24 @@ jobs:
       - name: Run benchmark (sanity)
         run: |
           if [ -x ./build/pool_bench ]; then ./build/pool_bench --benchmark_min_time=0.1s; fi
+
+  sanitizer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y cmake clang
+
+      - name: Configure (ASan + UBSan)
+        run: >
+          cmake -S . -B build-asan
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_COMPILER=clang++
+          -DENABLE_SANITIZERS=ON
+
+      - name: Build
+        run: cmake --build build-asan -j
+
+      - name: Run tests
+        run: ctest --test-dir build-asan --output-on-failure

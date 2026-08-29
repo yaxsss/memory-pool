@@ -15,6 +15,10 @@
 #include <mutex>
 #include <vector>
 
+#ifndef NDEBUG
+#include <unordered_set>
+#endif
+
 namespace hmp {
 
 struct PoolStats {
@@ -57,6 +61,9 @@ private:
     void*               free_list_{nullptr}; // 单链表空闲块（v1 简化）
     PoolStats           stats_;
     std::mutex          mu_;       // v1 全局锁；ThreadCache 迭代后降级为中心堆锁
+#ifndef NDEBUG
+    std::unordered_set<void*> outstanding_; // 已分配、尚未归还的块（用于重复释放检测）
+#endif
 };
 
 } // namespace hmp
