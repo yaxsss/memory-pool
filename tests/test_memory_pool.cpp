@@ -12,8 +12,8 @@
 
 TEST_CASE("FixedSizePool basic alloc/free", "[pool]") {
     hmp::FixedSizePool pool(32);
-    void* p1 = pool.allocate();
-    void* p2 = pool.allocate();
+    void*              p1 = pool.allocate();
+    void*              p2 = pool.allocate();
     REQUIRE(p1 != nullptr);
     REQUIRE(p2 != nullptr);
     REQUIRE(p1 != p2);
@@ -25,7 +25,7 @@ TEST_CASE("FixedSizePool basic alloc/free", "[pool]") {
 
 TEST_CASE("FixedSizePool stats peak_bytes and total_bytes_served", "[pool][stats]") {
     hmp::FixedSizePool pool(32);
-    const auto bs = pool.block_size();
+    const auto         bs = pool.block_size();
 
     void* p1 = pool.allocate();
     void* p2 = pool.allocate();
@@ -60,7 +60,7 @@ TEST_CASE("FixedSizePool alignment guarantee", "[pool][align]") {
         std::vector<void*> ptrs;
         ptrs.reserve(16);
         for (int i = 0; i < 16; ++i) {
-            void* p = pool.allocate();
+            void*      p    = pool.allocate();
             const auto addr = reinterpret_cast<std::uintptr_t>(p);
             REQUIRE(addr % alignment == 0);
             REQUIRE(addr % pool.alignment() == 0);
@@ -95,7 +95,7 @@ TEST_CASE("FixedSizePool rounds block_size up", "[pool][align]") {
 
 TEST_CASE("ThreadCachePool basic alloc/free and user stats", "[tcache]") {
     hmp::ThreadCachePool pool(32, 64, alignof(std::max_align_t), 8);
-    const auto bs = pool.block_size();
+    const auto           bs = pool.block_size();
     REQUIRE(pool.batch_size() == 8);
 
     void* p1 = pool.allocate();
@@ -135,7 +135,7 @@ TEST_CASE("ThreadCachePool refills a batch when TLS is empty", "[tcache]") {
     const std::size_t batches[] = {16, 32};
     for (const auto batch : batches) {
         hmp::ThreadCachePool pool(32, 64, alignof(std::max_align_t), batch);
-        std::vector<void*> hold;
+        std::vector<void*>   hold;
         hold.reserve(batch + 1);
         for (std::size_t i = 0; i < batch + 1; ++i) {
             hold.push_back(pool.allocate());
@@ -151,9 +151,9 @@ TEST_CASE("ThreadCachePool refills a batch when TLS is empty", "[tcache]") {
 
 TEST_CASE("ThreadCachePool spills a batch back to central on TLS overflow", "[tcache][thread]") {
     constexpr std::size_t kBatch = 8;
-    hmp::ThreadCachePool pool(32, 64, alignof(std::max_align_t), kBatch);
-    const int n = static_cast<int>(kBatch * 3);
-    std::vector<void*> ptrs;
+    hmp::ThreadCachePool  pool(32, 64, alignof(std::max_align_t), kBatch);
+    const int             n = static_cast<int>(kBatch * 3);
+    std::vector<void*>    ptrs;
     ptrs.reserve(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
         ptrs.push_back(pool.allocate());
@@ -164,7 +164,7 @@ TEST_CASE("ThreadCachePool spills a batch back to central on TLS overflow", "[tc
             pool.deallocate(p);
         }
         const auto hits_before = pool.stats().cache_hits;
-        void* p = pool.allocate();
+        void*      p           = pool.allocate();
         REQUIRE(p != nullptr);
         REQUIRE(pool.stats().cache_hits == hits_before + 1);
         pool.deallocate(p);
@@ -176,11 +176,11 @@ TEST_CASE("ThreadCachePool spills a batch back to central on TLS overflow", "[tc
 }
 
 TEST_CASE("ThreadCachePool concurrent alloc/free on N threads", "[tcache][thread]") {
-    constexpr int kThreads = 8;
-    constexpr int kPerThread = 128;
+    constexpr int        kThreads   = 8;
+    constexpr int        kPerThread = 128;
     hmp::ThreadCachePool pool(64, 32, 64, 16);
 
-    std::atomic<int> failures{0};
+    std::atomic<int>         failures{0};
     std::vector<std::thread> ts;
     ts.reserve(kThreads);
     for (int t = 0; t < kThreads; ++t) {
@@ -225,12 +225,12 @@ TEST_CASE("ThreadCachePool concurrent alloc/free on N threads", "[tcache][thread
 }
 
 TEST_CASE("ThreadCachePool unique pointers then cross-thread free", "[tcache][thread]") {
-    constexpr int kThreads = 4;
-    constexpr int kPerThread = 64;
+    constexpr int        kThreads   = 4;
+    constexpr int        kPerThread = 64;
     hmp::ThreadCachePool pool(32, 64, alignof(std::max_align_t), 16);
 
     std::vector<std::vector<void*>> held(kThreads);
-    std::vector<std::thread> ts;
+    std::vector<std::thread>        ts;
     ts.reserve(kThreads);
     for (int t = 0; t < kThreads; ++t) {
         ts.emplace_back([&, t] {
@@ -268,9 +268,13 @@ namespace {
 
 struct Tracer {
     static int lives;
-    int value;
-    explicit Tracer(int v) : value(v) { ++lives; }
-    ~Tracer() { --lives; }
+    int        value;
+    explicit Tracer(int v) : value(v) {
+        ++lives;
+    }
+    ~Tracer() {
+        --lives;
+    }
 };
 
 int Tracer::lives = 0;
@@ -333,21 +337,21 @@ TEST_CASE("PoolAllocator works with small std::vector", "[pool][stl]") {
 #ifndef NDEBUG
 TEST_CASE("FixedSizePool rejects foreign pointer", "[pool][debug]") {
     hmp::FixedSizePool pool(32);
-    int x = 0;
+    int                x = 0;
     REQUIRE_THROWS_AS(pool.deallocate(&x), std::invalid_argument);
 }
 
 TEST_CASE("FixedSizePool rejects misaligned pool pointer", "[pool][debug]") {
     hmp::FixedSizePool pool(32);
-    void* p = pool.allocate();
-    auto* misaligned = static_cast<char*>(p) + 1;
+    void*              p          = pool.allocate();
+    auto*              misaligned = static_cast<char*>(p) + 1;
     REQUIRE_THROWS_AS(pool.deallocate(misaligned), std::invalid_argument);
     pool.deallocate(p);
 }
 
 TEST_CASE("FixedSizePool rejects double free", "[pool][debug]") {
     hmp::FixedSizePool pool(32);
-    void* p = pool.allocate();
+    void*              p = pool.allocate();
     pool.deallocate(p);
     REQUIRE_THROWS_AS(pool.deallocate(p), std::logic_error);
 }

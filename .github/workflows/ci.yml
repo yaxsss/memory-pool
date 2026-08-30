@@ -2,11 +2,23 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  build-and-test:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format
+
+      - name: Check style
+        run: bash scripts/check_format.sh
+
+  build-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,11 +28,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake g++ libbenchmark-dev
 
-      - name: Configure
+      - name: Configure (Release)
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         run: cmake --build build -j
+
+      - name: Require benchmark binary
+        run: test -x ./build/pool_bench
 
       - name: Run tests
         run: ctest --test-dir build --output-on-failure
@@ -28,9 +43,15 @@ jobs:
       - name: Run demo
         run: ./build/pool_demo
 
-      - name: Run benchmark (sanity)
+      - name: Scene demos (smoke)
         run: |
-          if [ -x ./build/pool_bench ]; then ./build/pool_bench --benchmark_min_time=0.1s; fi
+          ./build/order_book_sim --mode new --ops 20000 --live 2000
+          ./build/order_book_sim --mode pool --ops 20000 --live 2000
+          ./build/rtos_task_queue --mode new --ops 20000 --live 64
+          ./build/rtos_task_queue --mode pool --ops 20000 --live 64
+
+      - name: Benchmark smoke
+        run: ./build/pool_bench --benchmark_min_time=0.1s --benchmark_filter='BM_(New|V1|V2)/64'
 
   sanitizer:
     runs-on: ubuntu-latest
@@ -52,3 +73,6 @@ jobs:
 
       - name: Run tests
         run: ctest --test-dir build-asan --output-on-failure
+
+      - name: Demo under sanitizers
+        run: ./build-asan/pool_demo

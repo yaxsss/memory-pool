@@ -9,12 +9,12 @@ thread_local ThreadCachePool::Cache ThreadCachePool::tls_{};
 
 void ThreadCachePool::cache_push(Cache& c, void* p) {
     *static_cast<void**>(p) = c.free_list;
-    c.free_list = p;
+    c.free_list             = p;
     ++c.count;
 }
 
 void* ThreadCachePool::cache_pop(Cache& c) {
-    void* p = c.free_list;
+    void* p     = c.free_list;
     c.free_list = *static_cast<void**>(p);
     --c.count;
     return p;
@@ -32,17 +32,16 @@ void ThreadCachePool::detach_cache(Cache& c) {
     total_bytes_served_.fetch_add(c.total_bytes_served, std::memory_order_relaxed);
     auto peak = peak_bytes_.load(std::memory_order_relaxed);
     while (c.peak_bytes > peak &&
-           !peak_bytes_.compare_exchange_weak(peak, c.peak_bytes, std::memory_order_relaxed)) {
-    }
-    c.owner = nullptr;
-    c.free_list = nullptr;
-    c.count = 0;
-    c.alloc_count = 0;
-    c.free_count = 0;
-    c.hits = 0;
-    c.misses = 0;
-    c.current_bytes = 0;
-    c.peak_bytes = 0;
+           !peak_bytes_.compare_exchange_weak(peak, c.peak_bytes, std::memory_order_relaxed)) {}
+    c.owner              = nullptr;
+    c.free_list          = nullptr;
+    c.count              = 0;
+    c.alloc_count        = 0;
+    c.free_count         = 0;
+    c.hits               = 0;
+    c.misses             = 0;
+    c.current_bytes      = 0;
+    c.peak_bytes         = 0;
     c.total_bytes_served = 0;
 }
 
@@ -52,10 +51,8 @@ ThreadCachePool::Cache::~Cache() {
     }
 }
 
-ThreadCachePool::ThreadCachePool(std::size_t block_size,
-                                 std::size_t blocks_per_chunk,
-                                 std::size_t alignment,
-                                 std::size_t batch_size)
+ThreadCachePool::ThreadCachePool(std::size_t block_size, std::size_t blocks_per_chunk,
+                                 std::size_t alignment, std::size_t batch_size)
     : central_(block_size, blocks_per_chunk, alignment),
       batch_size_(batch_size == 0 ? kDefaultBatch : batch_size) {}
 
@@ -107,8 +104,7 @@ void* ThreadCachePool::allocate() {
     ++c.alloc_count;
     c.total_bytes_served += static_cast<std::size_t>(bs);
     c.current_bytes += bs;
-    if (c.current_bytes > 0 &&
-        static_cast<std::size_t>(c.current_bytes) > c.peak_bytes) {
+    if (c.current_bytes > 0 && static_cast<std::size_t>(c.current_bytes) > c.peak_bytes) {
         c.peak_bytes = static_cast<std::size_t>(c.current_bytes);
     }
     return p;
@@ -129,12 +125,12 @@ void ThreadCachePool::deallocate(void* p) {
 
 PoolStats ThreadCachePool::stats() const {
     PoolStats s;
-    s.alloc_count = alloc_count_.load(std::memory_order_relaxed);
-    s.free_count = free_count_.load(std::memory_order_relaxed);
-    s.cache_hits = cache_hits_.load(std::memory_order_relaxed);
-    s.cache_misses = cache_misses_.load(std::memory_order_relaxed);
-    auto current = current_bytes_.load(std::memory_order_relaxed);
-    s.peak_bytes = peak_bytes_.load(std::memory_order_relaxed);
+    s.alloc_count        = alloc_count_.load(std::memory_order_relaxed);
+    s.free_count         = free_count_.load(std::memory_order_relaxed);
+    s.cache_hits         = cache_hits_.load(std::memory_order_relaxed);
+    s.cache_misses       = cache_misses_.load(std::memory_order_relaxed);
+    auto current         = current_bytes_.load(std::memory_order_relaxed);
+    s.peak_bytes         = peak_bytes_.load(std::memory_order_relaxed);
     s.total_bytes_served = total_bytes_served_.load(std::memory_order_relaxed);
 
     if (tls_.owner == this) {

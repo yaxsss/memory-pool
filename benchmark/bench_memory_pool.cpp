@@ -93,9 +93,9 @@ BENCHMARK(BM_V2_ContendedAllocFree)
 // 128 B 块覆盖 list 节点。v1/v2 多线程仍共享同一把池。
 namespace list_bench {
 
-constexpr std::size_t kListBlock = 128;
-constexpr int kNodesPerList = 32;
-constexpr int kMtLists = 8;
+constexpr std::size_t kListBlock    = 128;
+constexpr int         kNodesPerList = 32;
+constexpr int         kMtLists      = 8;
 
 template<class List>
 void fill_n(List& xs, int n) {
@@ -159,11 +159,11 @@ static void BM_List_StdAlloc(benchmark::State& state) {
 BENCHMARK(BM_List_StdAlloc)->Arg(4)->Arg(8)->Arg(16);
 
 static void BM_List_V1Alloc(benchmark::State& state) {
-    const int nlists = static_cast<int>(state.range(0));
+    const int          nlists = static_cast<int>(state.range(0));
     hmp::FixedSizePool pool(list_bench::kListBlock);
     using Alloc = hmp::PoolAllocator<int, hmp::FixedSizePool>;
     Alloc alloc(pool);
-    auto lists = list_bench::make_live_lists<std::list<int, Alloc>>(
+    auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         nlists, list_bench::kNodesPerList, alloc);
     for (auto _ : state) {
         list_bench::churn_all(lists);
@@ -178,7 +178,7 @@ static void BM_List_V2Alloc(benchmark::State& state) {
     hmp::ThreadCachePool pool(list_bench::kListBlock);
     using Alloc = hmp::PoolAllocator<int, hmp::ThreadCachePool>;
     Alloc alloc(pool);
-    auto lists = list_bench::make_live_lists<std::list<int, Alloc>>(
+    auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         nlists, list_bench::kNodesPerList, alloc);
     for (auto _ : state) {
         list_bench::churn_all(lists);
@@ -188,52 +188,37 @@ static void BM_List_V2Alloc(benchmark::State& state) {
 BENCHMARK(BM_List_V2Alloc)->Arg(4)->Arg(8)->Arg(16);
 
 static void BM_List_StdAlloc_MT(benchmark::State& state) {
-    auto lists = list_bench::make_live_lists<std::list<int>>(
-        list_bench::kMtLists, list_bench::kNodesPerList);
+    auto lists = list_bench::make_live_lists<std::list<int>>(list_bench::kMtLists,
+                                                             list_bench::kNodesPerList);
     for (auto _ : state) {
         list_bench::churn_all(lists);
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(list_bench::kMtLists));
 }
-BENCHMARK(BM_List_StdAlloc_MT)
-    ->Threads(1)
-    ->Threads(2)
-    ->Threads(4)
-    ->Threads(8)
-    ->UseRealTime();
+BENCHMARK(BM_List_StdAlloc_MT)->Threads(1)->Threads(2)->Threads(4)->Threads(8)->UseRealTime();
 
 static void BM_List_V1Alloc_MT(benchmark::State& state) {
     using Alloc = hmp::PoolAllocator<int, hmp::FixedSizePool>;
     Alloc alloc(list_bench::shared_v1());
-    auto lists = list_bench::make_live_lists<std::list<int, Alloc>>(
+    auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         list_bench::kMtLists, list_bench::kNodesPerList, alloc);
     for (auto _ : state) {
         list_bench::churn_all(lists);
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(list_bench::kMtLists));
 }
-BENCHMARK(BM_List_V1Alloc_MT)
-    ->Threads(1)
-    ->Threads(2)
-    ->Threads(4)
-    ->Threads(8)
-    ->UseRealTime();
+BENCHMARK(BM_List_V1Alloc_MT)->Threads(1)->Threads(2)->Threads(4)->Threads(8)->UseRealTime();
 
 static void BM_List_V2Alloc_MT(benchmark::State& state) {
     using Alloc = hmp::PoolAllocator<int, hmp::ThreadCachePool>;
     Alloc alloc(list_bench::shared_v2());
-    auto lists = list_bench::make_live_lists<std::list<int, Alloc>>(
+    auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         list_bench::kMtLists, list_bench::kNodesPerList, alloc);
     for (auto _ : state) {
         list_bench::churn_all(lists);
     }
     state.SetItemsProcessed(state.iterations() * static_cast<std::int64_t>(list_bench::kMtLists));
 }
-BENCHMARK(BM_List_V2Alloc_MT)
-    ->Threads(1)
-    ->Threads(2)
-    ->Threads(4)
-    ->Threads(8)
-    ->UseRealTime();
+BENCHMARK(BM_List_V2Alloc_MT)->Threads(1)->Threads(2)->Threads(4)->Threads(8)->UseRealTime();
 
 BENCHMARK_MAIN();

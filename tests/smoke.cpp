@@ -3,13 +3,19 @@
 #include <cstdint>
 #include <iostream>
 
-#define CHECK(cond) do { if (!(cond)) { std::cerr << "FAIL: " #cond " @ line " << __LINE__ << "\n"; return 1; } } while(0)
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            std::cerr << "FAIL: " #cond " @ line " << __LINE__ << "\n";                            \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (0)
 
 int main() {
     {
         hmp::FixedSizePool pool(32);
-        void* p1 = pool.allocate();
-        void* p2 = pool.allocate();
+        void*              p1 = pool.allocate();
+        void*              p2 = pool.allocate();
         CHECK(p1 != nullptr);
         CHECK(p2 != nullptr);
         CHECK(p1 != p2);

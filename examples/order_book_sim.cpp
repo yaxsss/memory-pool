@@ -36,15 +36,15 @@ long peak_rss_kb() {
 
 struct Args {
     std::string mode{"pool"};
-    int ops{1'000'000};
-    int max_live{50'000};
+    int         ops{1'000'000};
+    int         max_live{50'000};
 };
 
 Args parse(int argc, char** argv) {
     Args a;
     for (int i = 1; i < argc; ++i) {
-        const std::string k = argv[i];
-        auto next = [&]() -> const char* {
+        const std::string k    = argv[i];
+        auto              next = [&]() -> const char* {
             if (i + 1 >= argc) {
                 std::cerr << "missing value after " << k << "\n";
                 std::exit(2);
@@ -67,8 +67,7 @@ Args parse(int argc, char** argv) {
 
 Order make_order(std::uint64_t id) {
     return Order{id, static_cast<std::uint32_t>(10'000 + id % 500),
-                 static_cast<std::uint32_t>(1 + id % 100),
-                 static_cast<std::uint8_t>(id & 1)};
+                 static_cast<std::uint32_t>(1 + id % 100), static_cast<std::uint8_t>(id & 1)};
 }
 
 template<class Alloc, class Free>
@@ -77,8 +76,8 @@ void run_churn(int ops, int max_live, Alloc&& alloc, Free&& free_fn) {
     live.reserve(static_cast<std::size_t>(max_live));
     std::uint64_t next_id = 1;
     for (int i = 0; i < ops; ++i) {
-        const bool spawn = live.empty() ||
-                           (static_cast<int>(live.size()) < max_live && (i % 10) < 7);
+        const bool spawn =
+            live.empty() || (static_cast<int>(live.size()) < max_live && (i % 10) < 7);
         if (spawn) {
             live.push_back(alloc(make_order(next_id++)));
         } else {
@@ -105,8 +104,7 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     if (args.mode == "new") {
         run_churn(
-            args.ops, args.max_live,
-            [](const Order& src) { return new Order(src); },
+            args.ops, args.max_live, [](const Order& src) { return new Order(src); },
             [](Order* p) { delete p; });
     } else {
         hmp::ThreadCachePool pool(sizeof(Order) < 64 ? 64 : sizeof(Order));
@@ -122,15 +120,15 @@ int main(int argc, char** argv) {
                 pool.deallocate(p);
             });
         const auto st = pool.stats();
-        std::cout << "allocator           : ThreadCachePool (" << pool.block_size() << " B blocks)\n";
+        std::cout << "allocator           : ThreadCachePool (" << pool.block_size()
+                  << " B blocks)\n";
         std::cout << "pool peak_bytes     : " << st.peak_bytes << "\n";
         std::cout << "pool cache_hits     : " << st.cache_hits << "\n";
         std::cout << "pool cache_misses   : " << st.cache_misses << "\n";
     }
 
-    const auto ms = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - t0)
-                        .count();
+    const auto ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const double ops_per_s = args.ops / (ms / 1000.0);
 
     if (args.mode == "new") {

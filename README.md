@@ -143,7 +143,9 @@ ctest --test-dir build-asan -C Debug --output-on-failure
 
 ## Status
 
-v1 central heap + v2 `ThreadCachePool` are in place, with STL adapters and published numbers. See [`PLAN.md`](PLAN.md) for the remaining demo / CI / portfolio days.
+**v0.1.0.** v1 central heap + v2 `ThreadCachePool` are in place, with STL adapters and published numbers.
+
+Style: [`.clang-format`](.clang-format) (`bash scripts/check_format.sh`). CI on `main`/`master` runs Release + ASan/UBSan + tests + demos + a benchmark smoke. See [`PLAN.md`](PLAN.md) for remaining portfolio days.
 
 ## License
 

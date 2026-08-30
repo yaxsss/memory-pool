@@ -1,0 +1,42 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release notes
+        id: notes
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          notes=".github/release-notes-${tag}.md"
+          if [ -f "$notes" ]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "# highperf_memory_pool ${tag}"
+              echo
+              echo "See the attached README.md and docs/bench_results.md."
+            } > /tmp/release-notes.md
+            echo "path=/tmp/release-notes.md" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: highperf_memory_pool ${{ github.ref_name }}
+          body_path: ${{ steps.notes.outputs.path }}
+          draft: false
+          generate_release_notes: true
+          files: |
+            README.md
+            docs/bench_results.md

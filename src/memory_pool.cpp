@@ -39,15 +39,17 @@ std::size_t normalize_block_size(std::size_t block_size, std::size_t alignment) 
     return block_size;
 }
 
-std::size_t chunk_byte_size(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
+std::size_t chunk_byte_size(std::size_t block_size, std::size_t blocks_per_chunk,
+                            std::size_t alignment) {
     std::size_t total = block_size * blocks_per_chunk;
-    std::size_t rem = total % alignment;
+    std::size_t rem   = total % alignment;
     if (rem != 0) total += alignment - rem;
     return total;
 }
 
 #ifndef NDEBUG
-bool pointer_in_chunk(const char* p, const char* chunk_begin, std::size_t chunk_size, std::size_t block_size) {
+bool pointer_in_chunk(const char* p, const char* chunk_begin, std::size_t chunk_size,
+                      std::size_t block_size) {
     if (p < chunk_begin || p >= chunk_begin + chunk_size) {
         return false;
     }
@@ -55,10 +57,10 @@ bool pointer_in_chunk(const char* p, const char* chunk_begin, std::size_t chunk_
     return offset % block_size == 0;
 }
 
-bool owns_pointer(const void* p, const std::vector<void*>& chunks,
-                  std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
-    const auto* p_byte = static_cast<const char*>(p);
-    const std::size_t size = chunk_byte_size(block_size, blocks_per_chunk, alignment);
+bool owns_pointer(const void* p, const std::vector<void*>& chunks, std::size_t block_size,
+                  std::size_t blocks_per_chunk, std::size_t alignment) {
+    const auto*       p_byte = static_cast<const char*>(p);
+    const std::size_t size   = chunk_byte_size(block_size, blocks_per_chunk, alignment);
     for (void* c : chunks) {
         if (pointer_in_chunk(p_byte, static_cast<const char*>(c), size, block_size)) {
             return true;
@@ -89,7 +91,8 @@ void free_chunk(void* p) {
 }
 } // namespace
 
-FixedSizePool::FixedSizePool(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment)
+FixedSizePool::FixedSizePool(std::size_t block_size, std::size_t blocks_per_chunk,
+                             std::size_t alignment)
     : alignment_(normalize_alignment(alignment)),
       block_size_(normalize_block_size(block_size, alignment_)),
       blocks_per_chunk_(blocks_per_chunk == 0 ? 64 : blocks_per_chunk) {}
@@ -103,14 +106,14 @@ FixedSizePool::~FixedSizePool() {
 
 void* FixedSizePool::pop_free() {
     if (!free_list_) return nullptr;
-    void* p = free_list_;
+    void* p    = free_list_;
     free_list_ = *static_cast<void**>(p); // freelist 链表指针存在块首
     return p;
 }
 
 void FixedSizePool::push_free(void* p) {
     *static_cast<void**>(p) = free_list_;
-    free_list_ = p;
+    free_list_              = p;
 }
 
 void FixedSizePool::grow() {

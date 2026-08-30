@@ -34,15 +34,15 @@ long peak_rss_kb() {
 
 struct Args {
     std::string mode{"pool"};
-    int ops{500'000};
-    int max_live{256};
+    int         ops{500'000};
+    int         max_live{256};
 };
 
 Args parse(int argc, char** argv) {
     Args a;
     for (int i = 1; i < argc; ++i) {
-        const std::string k = argv[i];
-        auto next = [&]() -> const char* {
+        const std::string k    = argv[i];
+        auto              next = [&]() -> const char* {
             if (i + 1 >= argc) {
                 std::cerr << "missing value after " << k << "\n";
                 std::exit(2);
@@ -65,28 +65,28 @@ Args parse(int argc, char** argv) {
 
 template<class Alloc, class Free>
 void run_ready_queue(int ops, int max_live, Alloc&& alloc, Free&& free_fn) {
-    Task* head = nullptr;
-    int live = 0;
+    Task*         head    = nullptr;
+    int           live    = 0;
     std::uint32_t next_id = 1;
     for (int i = 0; i < ops; ++i) {
         const bool spawn = live == 0 || (live < max_live && (i % 5) != 0);
         if (spawn) {
             Task* t = alloc();
-            t->id = next_id++;
+            t->id   = next_id++;
             t->prio = static_cast<std::uint8_t>(t->id % 8);
             t->next = head;
-            head = t;
+            head    = t;
             ++live;
         } else {
             Task* t = head;
-            head = head->next;
+            head    = head->next;
             --live;
             free_fn(t);
         }
     }
     while (head) {
         Task* t = head;
-        head = head->next;
+        head    = head->next;
         free_fn(t);
     }
 }
@@ -103,9 +103,7 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     if (args.mode == "new") {
         run_ready_queue(
-            args.ops, args.max_live,
-            [] { return new Task{}; },
-            [](Task* t) { delete t; });
+            args.ops, args.max_live, [] { return new Task{}; }, [](Task* t) { delete t; });
         std::cout << "allocator           : operator new/delete\n";
     } else {
         hmp::ThreadCachePool pool(sizeof(Task) < 32 ? 32 : sizeof(Task));
@@ -120,13 +118,13 @@ int main(int argc, char** argv) {
                 t->~Task();
                 pool.deallocate(t);
             });
-        std::cout << "allocator           : ThreadCachePool (" << pool.block_size() << " B blocks)\n";
+        std::cout << "allocator           : ThreadCachePool (" << pool.block_size()
+                  << " B blocks)\n";
         std::cout << "pool peak_bytes     : " << pool.stats().peak_bytes << "\n";
     }
 
-    const auto ms = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - t0)
-                        .count();
+    const auto ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     std::cout << "ops                 : " << args.ops << "\n";
     std::cout << "max ready tasks     : " << args.max_live << "\n";
     std::cout << "wall_ms             : " << ms << "\n";

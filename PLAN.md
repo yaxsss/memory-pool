@@ -163,9 +163,11 @@ v2 的 CPU ns/op 在 1–8 线程保持 ~5.3 ns；v1 在 2 线程（本机满核
 
 ## Day 11 — 质量门 + CI 加固
 
-- [ ] GitHub Actions：Release 构建 + ASan/UBSan 构建 + 测试 + demo + benchmark 冒烟
-- [ ] 加 `clang-format` 配置（`.clang-format`），统一风格
-- [ ] 发一个 GitHub Release（v0.1.0），附 README + bench_results
+- [x] GitHub Actions：Release 构建 + ASan/UBSan 构建 + 测试 + demo + benchmark 冒烟
+- [x] 加 `clang-format` 配置（`.clang-format`），统一风格
+- [x] 发一个 GitHub Release（v0.1.0），附 README + bench_results
+
+CI：`.github/workflows/ci.yml`（`main`/`master`）跑 format、Release 构建、Catch2、`pool_demo`、场景 demo 冒烟、`pool_bench` 过滤冒烟；独立 job 用 Clang ASan+UBSan。打 `v*` tag 由 `.github/workflows/release.yml` 发 Release，附件为 README + `docs/bench_results.md`。本地检查：`bash scripts/check_format.sh`（`fix` 可就地改）。
 
 ## Day 12 — Upwork Profile & 提案素材
 
