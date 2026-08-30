@@ -31,6 +31,7 @@ endif()
 # 主库：内存池
 add_library(memPool
     src/memory_pool.cpp
+    src/thread_cache_pool.cpp
 )
 target_include_directories(memPool PUBLIC include)
 
@@ -47,8 +48,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
+find_package(Threads REQUIRED)
 add_executable(pool_tests tests/test_memory_pool.cpp)
-target_link_libraries(pool_tests PRIVATE memPool Catch2::Catch2WithMain)
+target_link_libraries(pool_tests PRIVATE memPool Catch2::Catch2WithMain Threads::Threads)
 include(Catch)
 # 将每个 TEST_CASE 注册为独立 CTest 项；PRE_TEST 兼容 VS 多配置生成器
 catch_discover_tests(pool_tests DISCOVERY_MODE PRE_TEST)
@@ -62,7 +64,7 @@ endif()
 find_package(benchmark QUIET)
 if(benchmark_FOUND)
     add_executable(pool_bench benchmark/bench_memory_pool.cpp)
-    target_link_libraries(pool_bench PRIVATE memPool benchmark::benchmark)
+    target_link_libraries(pool_bench PRIVATE memPool benchmark::benchmark Threads::Threads)
 else()
     message(STATUS "google-benchmark not found, skipping pool_bench (install via apt/pacman/brew)")
 endif()

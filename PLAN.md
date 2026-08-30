@@ -62,41 +62,90 @@ $ ctest --test-dir build-asan --output-on-failure
 
 - [x] 完善 `PoolStats`：增加 `peak_bytes`、`total_bytes_served`
 - [x] 写测试：对齐保证（`uintptr_t % alignment == 0`）、block_size 向上取整
-- [ ] README 加"API 速览 + 示例输出"
+- [x] README 加"API 速览 + 示例输出"
 - 交付物：一个能演示"分配 1 万次 → 输出统计"的 demo 录像脚本（准备 Day 4 录）
 
 ## Day 4 — 第一次录像（信任资产）
 
-- [ ] 用 Loom/OBS 录 2~3 分钟：编译 → 跑 demo → 读 stats → 改 block_size 再跑
-- [ ] 把视频链接/截图放入仓库 `docs/demo.md`
+- [x] 用 Loom/OBS 录 2~3 分钟：编译 → 跑 demo → 读 stats → 改 block_size 再跑
+- [x] 把视频链接/截图放入仓库 `docs/demo.md`
 - 学习点：视频自我介绍+演示，是 Upwork 转化率最高的信任资产之一
 
 ## Day 5 — Benchmark 出数字（portfolio 核心）
 
-- [ ] 安装 google-benchmark，跑 `pool_bench`，记录 pool vs `operator new` 在各 size 的耗时
-- [ ] 把结果整理成 `docs/bench_results.md`（表格：size / new ns/op / pool ns/op / 提升%）
-- [ ] 目标叙事："在 X 字节块、Y 并发下，pool 将分配延迟从 A 降到 B"
+- [x] 安装 google-benchmark，跑 `pool_bench`，记录 pool vs `operator new` 在各 size 的耗时
+- [x] 把结果整理成 `docs/bench_results.md`（表格：size / new ns/op / pool ns/op / 提升%）
+- [x] 目标叙事："在 X 字节块、Y 并发下，pool 将分配延迟从 A 降到 B"
 - 学习点：benchmark 数字是 C++ 客户最买账的"硬证据"
+
+### Day 5 证据 — `pool_bench`（2026-08-30）
+
+环境：Rocky Linux 9 / GCC 11.5 `-O3` / google-benchmark 1.8.5 / 2× CPU（约 3.9 GHz）。  
+命令：`./build/pool_bench --benchmark_min_time=0.5s`（单线程 alloc+free 热路径）。
+
+| size | `operator new` (CPU ns/op) | pool (CPU ns/op) | pool / new |
+| ---: | ---: | ---: | ---: |
+| 16 | 5.21 | 7.41 | 1.42× |
+| 32 | 5.19 | 7.37 | 1.42× |
+| 64 | 5.38 | 7.39 | 1.37× |
+| 128 | 5.21 | 7.38 | 1.42× |
+| 256 | 5.24 | 7.35 | 1.40× |
+
+原始输出：
+
+```
+BM_DefaultAllocFree/16        5.27 ns         5.21 ns    131217212
+BM_DefaultAllocFree/32        5.26 ns         5.19 ns    135000211
+BM_DefaultAllocFree/64        5.67 ns         5.38 ns    134469410
+BM_DefaultAllocFree/128       5.27 ns         5.21 ns    133779407
+BM_DefaultAllocFree/256       5.40 ns         5.24 ns    133497645
+BM_PoolAllocFree/16           7.45 ns         7.41 ns     94091281
+BM_PoolAllocFree/32           7.41 ns         7.37 ns     95419720
+BM_PoolAllocFree/64           7.43 ns         7.39 ns     94715686
+BM_PoolAllocFree/128          7.41 ns         7.38 ns     94944496
+BM_PoolAllocFree/256          7.39 ns         7.35 ns     94673957
+```
+
+整理稿：[`docs/bench_results.md`](docs/bench_results.md)。
+
+- **当前事实（v1，1 并发）：** 在 64 字节块、1 并发下，v1 将 alloc+free 从 5.38 ns 变为 7.39 ns（−37%）。
+- **目标叙事（v2，Day 8 已填）：** 在 64 字节块、8 并发下，pool 将分配延迟从 25.9 ns（v1）降到 2.86 ns（v2）。2 核真争用：69.6 ns → 2.77 ns。
+
+
 
 ## Day 6 — ThreadCache 设计（v2 开始）
 
-- [ ] 设计：`ThreadCache`（TLS freelist，无锁快速路径）+ `CentralHeap`（加锁补给）
-- [ ] 写设计文档 `docs/design_threadcache.md`：状态图/流程图（可用 mermaid）
-- [ ] 新增接口 `ThreadCachePool` 包装，保持 `FixedSizePool` 作为中心堆
+- [x] 设计：`ThreadCache`（TLS freelist，无锁快速路径）+ `CentralHeap`（加锁补给）
+- [x] 写设计文档 `docs/design_threadcache.md`：状态图/流程图（可用 mermaid）
+- [x] 新增接口 `ThreadCachePool` 包装，保持 `FixedSizePool` 作为中心堆
 - 学习点：TLS、无锁 freelist、false sharing（缓存行对齐 `alignas(64)`）
 
 ## Day 7 — ThreadCache 实现（上）
 
-- [ ] 实现每线程 freelist（C++20 `thread_local`），快路径无锁
-- [ ] 当本地空闲不足时，向 CentralHeap 批量领取（batch = 16/32 块）
-- [ ] 写测试：多线程分配/释放正确性（std::thread × N）
+- [x] 实现每线程 freelist（C++20 `thread_local`），快路径无锁
+- [x] 当本地空闲不足时，向 CentralHeap 批量领取（batch = 16/32 块）
+- [x] 写测试：多线程分配/释放正确性（std::thread × N）
 
 ## Day 8 — ThreadCache 实现（下）+ 竞争基准
 
-- [ ] 实现批量归还 CentralHeap，统计 cache_hits / cache_misses
-- [ ] 新增 benchmark：1/2/4/8 线程并发分配，对比 v1(全局锁) vs v2(ThreadCache)
-- [ ] 记录"线程数↑ 时 v2 延迟几乎不变，v1 线性恶化"的曲线数据
+- [x] 实现批量归还 CentralHeap，统计 cache_hits / cache_misses
+- [x] 新增 benchmark：1/2/4/8 线程并发分配，对比 v1(全局锁) vs v2(ThreadCache)
+- [x] 记录"线程数↑ 时 v2 延迟几乎不变，v1 线性恶化"的曲线数据
 - 学习点：perf / `std::atomic`、避免 false sharing、批量转移降低锁次数
+
+### Day 8 证据 — 竞争曲线（2026-08-30，2 逻辑 CPU）
+
+64 B alloc+free，`UseRealTime`。v2 热路径只写 TLS（命中/统计不再打共享原子）。完整表与图：[`docs/bench_results.md`](docs/bench_results.md)。
+
+| threads | v1 real ns/op | v2 real ns/op | v1 M/s | v2 M/s | v2 CPU ns/op |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 7.41 | 5.32 | 135 | 188 | 5.28 |
+| 2 | 69.6 | 2.77 | 14.4 | 361 | 5.36 |
+| 4 | 46.3 | 2.64 | 21.6 | 379 | 5.30 |
+| 8 | 25.9 | 2.86 | 38.6 | 350 | 5.33 |
+
+v2 的 CPU ns/op 在 1–8 线程保持 ~5.3 ns；v1 在 2 线程（本机满核争用）从 7.41 ns 恶化到 69.6 ns。4/8 为过订阅，v1 的 real ns/op 会被 GB 摊薄，看吞吐更准。
+
 
 ## Day 9 — 打磨 API + 文档
 

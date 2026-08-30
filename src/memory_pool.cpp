@@ -124,38 +124,56 @@ void FixedSizePool::grow() {
 }
 
 void* FixedSizePool::allocate() {
-    std::lock_guard<std::mutex> lk(mu_);
-    void* p = pop_free();
-    if (!p) {
-        grow();
-        p = pop_free();
-    }
-    stats_.alloc_count++;
-    stats_.current_bytes += block_size_;
-    stats_.total_bytes_served += block_size_;
-    if (stats_.current_bytes > stats_.peak_bytes) {
-        stats_.peak_bytes = stats_.current_bytes;
-    }
-#ifndef NDEBUG
-    outstanding_.insert(p);
-#endif
+    void* p = nullptr;
+    allocate_bulk(&p, 1);
     return p;
 }
 
 void FixedSizePool::deallocate(void* p) {
     if (!p) return;
+    deallocate_bulk(&p, 1);
+}
+
+void FixedSizePool::allocate_bulk(void** out, std::size_t n) {
+    if (n == 0) return;
     std::lock_guard<std::mutex> lk(mu_);
+    for (std::size_t i = 0; i < n; ++i) {
+        void* p = pop_free();
+        if (!p) {
+            grow();
+            p = pop_free();
+        }
+        out[i] = p;
+        stats_.alloc_count++;
+        stats_.current_bytes += block_size_;
+        stats_.total_bytes_served += block_size_;
+        if (stats_.current_bytes > stats_.peak_bytes) {
+            stats_.peak_bytes = stats_.current_bytes;
+        }
 #ifndef NDEBUG
-    if (!owns_pointer(p, chunks_, block_size_, blocks_per_chunk_, alignment_)) {
-        throw std::invalid_argument("pointer does not belong to this pool");
-    }
-    if (outstanding_.erase(p) == 0) {
-        throw std::logic_error("double free or pointer was not allocated from this pool");
-    }
+        outstanding_.insert(p);
 #endif
-    push_free(p);
-    stats_.free_count++;
-    stats_.current_bytes -= block_size_;
+    }
+}
+
+void FixedSizePool::deallocate_bulk(void* const* in, std::size_t n) {
+    if (n == 0) return;
+    std::lock_guard<std::mutex> lk(mu_);
+    for (std::size_t i = 0; i < n; ++i) {
+        void* p = in[i];
+        if (!p) continue;
+#ifndef NDEBUG
+        if (!owns_pointer(p, chunks_, block_size_, blocks_per_chunk_, alignment_)) {
+            throw std::invalid_argument("pointer does not belong to this pool");
+        }
+        if (outstanding_.erase(p) == 0) {
+            throw std::logic_error("double free or pointer was not allocated from this pool");
+        }
+#endif
+        push_free(p);
+        stats_.free_count++;
+        stats_.current_bytes -= block_size_;
+    }
 }
 
 } // namespace hmp

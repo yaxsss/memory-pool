@@ -7,8 +7,9 @@
 //   3. 提供 sanitizer 友好的调试模式 + 统计接口（分配次数/命中率/当前占用）。
 //   4. 附 Google Benchmark 对比 std::allocator / malloc，给出量化数字。
 //
-// 当前状态：接口骨架 + 简化实现（单线程 freelist），后续按 PLAN.md 迭代为线程缓存版。
+// 当前状态：v1 FixedSizePool（中心堆）+ v2 ThreadCachePool（TLS 包装）。设计见 docs/design_threadcache.md。
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -24,8 +25,8 @@ namespace hmp {
 struct PoolStats {
     std::size_t alloc_count{0};         // 总分配次数
     std::size_t free_count{0};          // 总释放次数
-    std::size_t cache_hits{0};          // 线程缓存命中（迭代后生效）
-    std::size_t cache_misses{0};        // 回退中心堆次数
+    std::size_t cache_hits{0};          // TLS 命中（未碰中心堆）
+    std::size_t cache_misses{0};        // 向中心堆批量领取次数
     std::size_t current_bytes{0};       // 当前已分配、尚未归还的字节数
     std::size_t peak_bytes{0};          // current_bytes 历史峰值
     std::size_t total_bytes_served{0};  // 累计交给调用方的字节数（deallocate 不回退）
@@ -49,6 +50,10 @@ public:
     void* allocate();
     void  deallocate(void* p);
 
+    // 中心堆批量接口：一次加锁进出 n 块，供 ThreadCachePool 补给/归还。
+    void allocate_bulk(void** out, std::size_t n);
+    void deallocate_bulk(void* const* in, std::size_t n);
+
     const PoolStats& stats() const { return stats_; }
     std::size_t      block_size() const { return block_size_; }
     std::size_t      alignment() const { return alignment_; }
@@ -69,6 +74,65 @@ private:
 #ifndef NDEBUG
     std::unordered_set<void*> outstanding_; // 已分配、尚未归还的块（用于重复释放检测）
 #endif
+};
+
+// TLS freelist + FixedSizePool 中心堆。热路径无锁；miss / 高水位才批量加锁。
+// 同一线程不要交替使用两个 ThreadCachePool（切换会丢弃旧 TLS，见设计文档）。
+class ThreadCachePool {
+public:
+    static constexpr std::size_t kDefaultBatch = 32;
+
+    explicit ThreadCachePool(std::size_t block_size,
+                             std::size_t blocks_per_chunk = 64,
+                             std::size_t alignment = alignof(std::max_align_t),
+                             std::size_t batch_size = kDefaultBatch);
+    ~ThreadCachePool();
+
+    ThreadCachePool(const ThreadCachePool&) = delete;
+    ThreadCachePool& operator=(const ThreadCachePool&) = delete;
+
+    void* allocate();
+    void  deallocate(void* p);
+
+    PoolStats   stats() const;
+    std::size_t block_size() const { return central_.block_size(); }
+    std::size_t alignment() const { return central_.alignment(); }
+    std::size_t batch_size() const { return batch_size_; }
+
+private:
+    struct alignas(64) Cache {
+        ThreadCachePool* owner{nullptr};
+        void*            free_list{nullptr};
+        std::size_t      count{0};
+        std::size_t      alloc_count{0};
+        std::size_t      free_count{0};
+        std::size_t      hits{0};
+        std::size_t      misses{0};
+        std::int64_t     current_bytes{0};
+        std::size_t      peak_bytes{0};
+        std::size_t      total_bytes_served{0};
+
+        ~Cache();
+    };
+
+    Cache& local();
+    void   fill_from_central(Cache& c);
+    void   spill_to_central(Cache& c);
+    void   detach_cache(Cache& c);
+    static void cache_push(Cache& c, void* p);
+    static void* cache_pop(Cache& c);
+
+    static thread_local Cache tls_;
+
+    FixedSizePool            central_;
+    std::size_t              batch_size_;
+    std::atomic<std::size_t> alloc_count_{0};
+    std::atomic<std::size_t> free_count_{0};
+    std::atomic<std::size_t> cache_hits_{0};
+    std::atomic<std::size_t> cache_misses_{0};
+    std::atomic<std::int64_t> current_bytes_{0};
+    std::atomic<std::size_t> peak_bytes_{0};
+    std::atomic<std::size_t> total_bytes_served_{0};
 };
 
 } // namespace hmp
