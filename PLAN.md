@@ -25,13 +25,43 @@ Profile 标题建议：`C++ Performance Engineer · Custom Allocators · Low-Lat
 
 - [x] 为 `deallocate` 增加"指针是否属于本池"的调试校验（debug 模式下记录 chunk 区间）
 - [x] 用 AddressSanitizer / UndefinedBehaviorSanizer 跑测试：`-DENABLE_SANITIZERS=ON`（见 README Sanitizers 小节；CI `sanitizer` job）
-- [ ] 在 `PLAN.md` 记录一次 ASan 输出截图/日志（portfolio 证据）
+- [x] 在 `PLAN.md` 记录一次 ASan 输出截图/日志（portfolio 证据）
 - 学习点：sanitizer 是 C++ freelance 信任锚，客户看到你能用 ASan 即加分
+
+### Day 2 证据 — ASan + UBSan（2026-08-30，Rocky Linux 9 / GCC 11.5）
+
+配置：`cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON`
+
+编译选项（`memPool`）：`-g -std=c++20 -fsanitize=address,undefined -fno-omit-frame-pointer`
+
+`pool_tests` 运行时链接：`libasan.so.6` + `libubsan.so.1`
+
+```
+$ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+  UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+  ./build-asan/pool_tests
+
+Randomness seeded to: 929893931
+===============================================================================
+All tests passed (9 assertions in 5 test cases)
+```
+
+```
+$ ctest --test-dir build-asan --output-on-failure
+1/5 Test #1: FixedSizePool basic alloc/free ..................   Passed
+2/5 Test #2: FixedSizePool alignment .........................   Passed
+3/5 Test #3: FixedSizePool rejects foreign pointer ...........   Passed
+4/5 Test #4: FixedSizePool rejects misaligned pool pointer ...   Passed
+5/5 Test #5: FixedSizePool rejects double free ...............   Passed
+100% tests passed, 0 tests failed out of 5
+```
+
+干净通过：无 heap-use-after-free / leak / 未定义行为报告。RHEL 系需额外安装 `libasan` + `libubsan`（GCC 自带的 `.so` 只是 linker script）。CI `sanitizer` job 用 Clang 做同样的 ASan+UBSan 门禁。
 
 ## Day 3 — 统计 & 对齐打磨
 
-- [ ] 完善 `PoolStats`：增加 `peak_bytes`、`total_bytes_served`
-- [ ] 写测试：对齐保证（`uintptr_t % alignment == 0`）、block_size 向上取整
+- [x] 完善 `PoolStats`：增加 `peak_bytes`、`total_bytes_served`
+- [x] 写测试：对齐保证（`uintptr_t % alignment == 0`）、block_size 向上取整
 - [ ] README 加"API 速览 + 示例输出"
 - 交付物：一个能演示"分配 1 万次 → 输出统计"的 demo 录像脚本（准备 Day 4 录）
 

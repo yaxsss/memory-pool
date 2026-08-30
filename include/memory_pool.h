@@ -22,17 +22,21 @@
 namespace hmp {
 
 struct PoolStats {
-    std::size_t alloc_count{0};   // 总分配次数
-    std::size_t free_count{0};    // 总释放次数
-    std::size_t cache_hits{0};    // 线程缓存命中（迭代后生效）
-    std::size_t cache_misses{0};  // 回退中心堆次数
-    std::size_t current_bytes{0}; // 当前已分配字节数
+    std::size_t alloc_count{0};         // 总分配次数
+    std::size_t free_count{0};          // 总释放次数
+    std::size_t cache_hits{0};          // 线程缓存命中（迭代后生效）
+    std::size_t cache_misses{0};        // 回退中心堆次数
+    std::size_t current_bytes{0};       // 当前已分配、尚未归还的字节数
+    std::size_t peak_bytes{0};          // current_bytes 历史峰值
+    std::size_t total_bytes_served{0};  // 累计交给调用方的字节数（deallocate 不回退）
 };
 
 // 固定大小内存池：每次 allocate() 返回 block_size 字节的对齐块。
 // 线程安全：allocate/free 内部加锁（v1）；后续引入 ThreadCache 后热路径无锁。
 class FixedSizePool {
 public:
+    // block_size 至少 sizeof(void*)，并向上取整为 alignment 的倍数，保证 chunk 内每块都对齐。
+    // alignment 至少 alignof(max_align_t)，且为 2 的幂（std::aligned_alloc 要求）。
     explicit FixedSizePool(std::size_t block_size,
                            std::size_t blocks_per_chunk = 64,
                            std::size_t alignment = alignof(std::max_align_t));
@@ -47,6 +51,7 @@ public:
 
     const PoolStats& stats() const { return stats_; }
     std::size_t      block_size() const { return block_size_; }
+    std::size_t      alignment() const { return alignment_; }
 
 private:
     void  grow();                  // 申请一个新 chunk 并挂到 freelist
@@ -54,9 +59,9 @@ private:
     void  push_free(void* p);      // 归还一块到 freelist
 
 private:
+    std::size_t         alignment_;
     std::size_t         block_size_;
     std::size_t         blocks_per_chunk_;
-    std::size_t         alignment_;
     std::vector<void*>  chunks_;   // 拥有已申请的原始内存块
     void*               free_list_{nullptr}; // 单链表空闲块（v1 简化）
     PoolStats           stats_;

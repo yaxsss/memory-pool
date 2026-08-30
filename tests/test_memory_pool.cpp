@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <vector>
 
 TEST_CASE("FixedSizePool basic alloc/free", "[pool]") {
     hmp::FixedSizePool pool(32);
@@ -16,11 +17,74 @@ TEST_CASE("FixedSizePool basic alloc/free", "[pool]") {
     REQUIRE(pool.stats().free_count == 2);
 }
 
-TEST_CASE("FixedSizePool alignment", "[pool]") {
-    hmp::FixedSizePool pool(64, 64, 64);
-    void* p = pool.allocate();
-    REQUIRE(reinterpret_cast<std::uintptr_t>(p) % 64 == 0);
-    pool.deallocate(p);
+TEST_CASE("FixedSizePool stats peak_bytes and total_bytes_served", "[pool][stats]") {
+    hmp::FixedSizePool pool(32);
+    const auto bs = pool.block_size();
+
+    void* p1 = pool.allocate();
+    void* p2 = pool.allocate();
+    REQUIRE(pool.stats().current_bytes == bs * 2);
+    REQUIRE(pool.stats().peak_bytes == bs * 2);
+    REQUIRE(pool.stats().total_bytes_served == bs * 2);
+
+    pool.deallocate(p1);
+    REQUIRE(pool.stats().current_bytes == bs);
+    REQUIRE(pool.stats().peak_bytes == bs * 2);
+    REQUIRE(pool.stats().total_bytes_served == bs * 2);
+
+    pool.deallocate(p2);
+    REQUIRE(pool.stats().current_bytes == 0);
+    REQUIRE(pool.stats().peak_bytes == bs * 2);
+    REQUIRE(pool.stats().total_bytes_served == bs * 2);
+
+    void* p3 = pool.allocate();
+    REQUIRE(pool.stats().current_bytes == bs);
+    REQUIRE(pool.stats().peak_bytes == bs * 2);
+    REQUIRE(pool.stats().total_bytes_served == bs * 3);
+    pool.deallocate(p3);
+}
+
+TEST_CASE("FixedSizePool alignment guarantee", "[pool][align]") {
+    const std::size_t alignments[] = {8, 16, 32, 64};
+    for (const auto alignment : alignments) {
+        hmp::FixedSizePool pool(24, 8, alignment);
+        REQUIRE(pool.alignment() >= alignment);
+        REQUIRE(pool.block_size() % pool.alignment() == 0);
+
+        std::vector<void*> ptrs;
+        ptrs.reserve(16);
+        for (int i = 0; i < 16; ++i) {
+            void* p = pool.allocate();
+            const auto addr = reinterpret_cast<std::uintptr_t>(p);
+            REQUIRE(addr % alignment == 0);
+            REQUIRE(addr % pool.alignment() == 0);
+            ptrs.push_back(p);
+        }
+        for (void* p : ptrs) {
+            pool.deallocate(p);
+        }
+    }
+}
+
+TEST_CASE("FixedSizePool rounds block_size up", "[pool][align]") {
+    {
+        hmp::FixedSizePool pool(1);
+        REQUIRE(pool.block_size() >= sizeof(void*));
+        REQUIRE(pool.block_size() % pool.alignment() == 0);
+    }
+    {
+        hmp::FixedSizePool pool(40, 64, 64);
+        REQUIRE(pool.block_size() == 64);
+        REQUIRE(pool.block_size() % pool.alignment() == 0);
+    }
+    {
+        hmp::FixedSizePool pool(64, 64, 64);
+        REQUIRE(pool.block_size() == 64);
+    }
+    {
+        hmp::FixedSizePool pool(65, 64, 64);
+        REQUIRE(pool.block_size() == 128);
+    }
 }
 
 #ifndef NDEBUG

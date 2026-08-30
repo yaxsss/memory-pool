@@ -1,5 +1,6 @@
 #include "memory_pool.h"
 
+#include <bit>
 #include <cstdlib>
 #include <new>
 #include <vector>
@@ -15,6 +16,28 @@
 namespace hmp {
 
 namespace {
+
+std::size_t normalize_alignment(std::size_t alignment) {
+    const std::size_t min_align = alignof(std::max_align_t);
+    if (alignment < min_align) {
+        alignment = min_align;
+    }
+    if ((alignment & (alignment - 1)) != 0) {
+        alignment = std::bit_ceil(alignment);
+    }
+    return alignment;
+}
+
+std::size_t normalize_block_size(std::size_t block_size, std::size_t alignment) {
+    if (block_size < sizeof(void*)) {
+        block_size = sizeof(void*);
+    }
+    const std::size_t rem = block_size % alignment;
+    if (rem != 0) {
+        block_size += alignment - rem;
+    }
+    return block_size;
+}
 
 std::size_t chunk_byte_size(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment) {
     std::size_t total = block_size * blocks_per_chunk;
@@ -67,9 +90,9 @@ void free_chunk(void* p) {
 } // namespace
 
 FixedSizePool::FixedSizePool(std::size_t block_size, std::size_t blocks_per_chunk, std::size_t alignment)
-    : block_size_(block_size < sizeof(void*) ? sizeof(void*) : block_size),
-      blocks_per_chunk_(blocks_per_chunk == 0 ? 64 : blocks_per_chunk),
-      alignment_(alignment < alignof(std::max_align_t) ? alignof(std::max_align_t) : alignment) {}
+    : alignment_(normalize_alignment(alignment)),
+      block_size_(normalize_block_size(block_size, alignment_)),
+      blocks_per_chunk_(blocks_per_chunk == 0 ? 64 : blocks_per_chunk) {}
 
 FixedSizePool::~FixedSizePool() {
     for (void* c : chunks_) {
@@ -109,6 +132,10 @@ void* FixedSizePool::allocate() {
     }
     stats_.alloc_count++;
     stats_.current_bytes += block_size_;
+    stats_.total_bytes_served += block_size_;
+    if (stats_.current_bytes > stats_.peak_bytes) {
+        stats_.peak_bytes = stats_.current_bytes;
+    }
 #ifndef NDEBUG
     outstanding_.insert(p);
 #endif

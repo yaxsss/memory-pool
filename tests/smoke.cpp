@@ -19,10 +19,16 @@ int main() {
         CHECK(pool.stats().free_count == 2);
     }
     {
-        hmp::FixedSizePool pool(64, 64, 64);
-        void* p = pool.allocate();
-        CHECK(reinterpret_cast<std::uintptr_t>(p) % 64 == 0);
-        pool.deallocate(p);
+        hmp::FixedSizePool pool(40, 8, 64);
+        CHECK(pool.block_size() == 64);
+        void* ptrs[16];
+        for (int i = 0; i < 16; ++i) {
+            ptrs[i] = pool.allocate();
+            CHECK(reinterpret_cast<std::uintptr_t>(ptrs[i]) % 64 == 0);
+        }
+        for (int i = 0; i < 16; ++i) {
+            pool.deallocate(ptrs[i]);
+        }
     }
     {
         // 批量 + 统计
@@ -31,6 +37,8 @@ int main() {
         CHECK(pool.stats().alloc_count == 1000);
         CHECK(pool.stats().free_count == 1000);
         CHECK(pool.stats().current_bytes == 0);
+        CHECK(pool.stats().peak_bytes == pool.block_size());
+        CHECK(pool.stats().total_bytes_served == pool.block_size() * 1000);
     }
     std::cout << "smoke tests: PASS\n";
     return 0;
