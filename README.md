@@ -41,7 +41,11 @@ ctest --test-dir build-asan --output-on-failure
 
 **Windows (MSVC — AddressSanitizer only):**
 
-Install the Visual Studio component **「使用 C++ 的 AddressSanitizer」** (C++ AddressSanitizer).  
+1. Install **「C++ AddressSanitizer」** (`Microsoft.VisualStudio.Component.VC.Asan`) via Visual Studio Installer  
+   (Individual components → search “Address Sanitizer”).
+2. Configure will **fail early** if `clang_rt.asan_dynamic-x86_64.dll` is missing (avoids `ctest` exit `0xc0000135`).
+3. The ASan DLL is copied next to each executable at build time.
+
 For full ASan + UBSan, use WSL/Linux with Clang (command above).
 
 ```powershell
@@ -49,8 +53,6 @@ cmake -S . -B build-asan -DENABLE_SANITIZERS=ON
 cmake --build build-asan --config Debug --target pool_tests
 ctest --test-dir build-asan -C Debug --output-on-failure
 ```
-
-If the test executable fails with exit code `0xc0000135`, the ASan runtime DLL is missing — install the VS component or use WSL.
 
 ## Status
 

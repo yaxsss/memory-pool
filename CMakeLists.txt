@@ -53,6 +53,11 @@ include(Catch)
 # 将每个 TEST_CASE 注册为独立 CTest 项；PRE_TEST 兼容 VS 多配置生成器
 catch_discover_tests(pool_tests DISCOVERY_MODE PRE_TEST)
 
+if(ENABLE_SANITIZERS AND MSVC)
+    hmp_deploy_msvc_asan_to(pool_tests)
+    hmp_deploy_msvc_asan_to(pool_demo)
+endif()
+
 # Google Benchmark（可选，find_package 失败则跳过）
 find_package(benchmark QUIET)
 if(benchmark_FOUND)
