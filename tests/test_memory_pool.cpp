@@ -4,6 +4,8 @@
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <list>
+#include <new>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -260,6 +262,72 @@ TEST_CASE("ThreadCachePool unique pointers then cross-thread free", "[tcache][th
     }
     REQUIRE(pool.stats().free_count == all.size());
     REQUIRE(pool.stats().current_bytes == 0);
+}
+
+namespace {
+
+struct Tracer {
+    static int lives;
+    int value;
+    explicit Tracer(int v) : value(v) { ++lives; }
+    ~Tracer() { --lives; }
+};
+
+int Tracer::lives = 0;
+
+} // namespace
+
+TEST_CASE("FixedSizePool make_unique constructs and deletes via pool", "[pool][stl]") {
+    Tracer::lives = 0;
+    hmp::FixedSizePool pool(64);
+    {
+        auto p = pool.make_unique<Tracer>(7);
+        REQUIRE(p->value == 7);
+        REQUIRE(Tracer::lives == 1);
+        REQUIRE(pool.stats().alloc_count == 1);
+        REQUIRE(pool.stats().current_bytes == pool.block_size());
+    }
+    REQUIRE(Tracer::lives == 0);
+    REQUIRE(pool.stats().free_count == 1);
+    REQUIRE(pool.stats().current_bytes == 0);
+}
+
+TEST_CASE("ThreadCachePool make_unique rejects oversized T", "[tcache][stl]") {
+    hmp::ThreadCachePool pool(32);
+    struct Big {
+        char buf[512];
+    };
+    REQUIRE_THROWS_AS(pool.make_unique<Big>(), std::bad_alloc);
+    REQUIRE(pool.stats().alloc_count == 0);
+}
+
+TEST_CASE("PoolAllocator works with std::list", "[pool][stl]") {
+    hmp::FixedSizePool pool(128);
+    using Alloc = hmp::PoolAllocator<int, hmp::FixedSizePool>;
+    std::list<int, Alloc> xs(Alloc{pool});
+    for (int i = 0; i < 20; ++i) {
+        xs.push_back(i);
+    }
+    REQUIRE(xs.size() == 20);
+    REQUIRE(xs.front() == 0);
+    REQUIRE(xs.back() == 19);
+    REQUIRE(pool.stats().alloc_count >= 20);
+    xs.clear();
+    REQUIRE(pool.stats().current_bytes == 0);
+}
+
+TEST_CASE("PoolAllocator works with small std::vector", "[pool][stl]") {
+    hmp::FixedSizePool pool(64);
+    using Alloc = hmp::PoolAllocator<int, hmp::FixedSizePool>;
+    std::vector<int, Alloc> xs(Alloc{pool});
+    xs.reserve(8);
+    for (int i = 0; i < 8; ++i) {
+        xs.push_back(i);
+    }
+    REQUIRE(xs.size() == 8);
+    REQUIRE(xs[7] == 7);
+    REQUIRE(pool.stats().alloc_count >= 1);
+    REQUIRE_THROWS_AS(xs.reserve(32), std::bad_alloc);
 }
 
 #ifndef NDEBUG

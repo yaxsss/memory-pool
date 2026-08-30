@@ -2,53 +2,80 @@
 
 > High-performance, thread-friendly fixed-size memory pool for C++20 — built as a portfolio piece for freelance C++ engagements (quant / embedded / low-latency).
 
-A `FixedSizePool` allocator that serves fixed-size, aligned blocks from chunked batches, with:
-- **O(1)** allocation/deallocation in the common path
-- Configurable block size, blocks-per-chunk and alignment
-- Built-in **statistics** (alloc/free count, cache hits/misses, current / peak / total bytes served)
-- Sanitizer-friendly design; unit tests via Catch2
-- Google Benchmark harness comparing pool vs `operator new`
+`FixedSizePool` (v1) + `ThreadCachePool` (v2 TLS cache) serve **one fixed block size** from chunked batches:
 
-## Build
+- **O(1)** allocate/free on the common path
+- Configurable block size, blocks-per-chunk, alignment (block size is rounded up)
+- **Statistics**: alloc/free, cache hits/misses, current / peak / total bytes served
+- `make_unique<T>()` and `PoolAllocator` for RAII / STL node containers
+- Catch2 tests + ASan/UBSan; Google Benchmark vs `operator new` and v1 vs v2
 
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+## Design
+
+v1: one freelist + one mutex (correctness / central heap).  
+v2: per-thread freelist; the lock is only taken to move a **batch** to/from `FixedSizePool`.
+
+```mermaid
+flowchart LR
+    T1["Thread A — TLS"]
+    T2["Thread B — TLS"]
+    CH["CentralHeap — FixedSizePool + mutex"]
+    OS["aligned_alloc"]
+    T1 -->|"miss: allocate_bulk"| CH
+    T2 -->|"overflow: deallocate_bulk"| CH
+    CH --> OS
 ```
 
-## Run
+Full write-up: [`docs/design_threadcache.md`](docs/design_threadcache.md).
 
-```bash
-./build/pool_demo      # demo + live stats
-ctest --test-dir build # unit tests
-./build/pool_bench     # benchmark (requires libbenchmark-dev / brew install google-benchmark)
-```
+## When to use it
+
+| Fits | Does not fit |
+| --- | --- |
+| Same-sized nodes: order/book entries, session objects, RTOS task structs | A drop-in `malloc` for arbitrary sizes |
+| Many threads hitting one allocator (v2) | One `ThreadCachePool` serving 16 B and 256 B at once — use two pools, and do not alternate them on the same thread |
+| `std::list` / other **node** containers via `PoolAllocator` | Growing `std::vector` past one block (`n * sizeof(T)` must fit in `block_size`) |
+| Deterministic block size and alignment | Destroying the pool while `unique_ptr`s or containers still hold blocks |
+
+## Benchmark (this machine)
+
+2 logical CPUs, GCC 11.5 `-O3`. Details: [`docs/bench_results.md`](docs/bench_results.md).
+
+- **64 B, 2 threads (real contention):** v1 **69.6 ns** → v2 **2.77 ns** (14 M/s → 361 M/s).
+- **64 B, 8 threads (oversubscribed):** v1 **25.9 ns** → v2 **2.86 ns**. v2 CPU cost stays ~**5.3 ns** from 1–8 threads.
+- **Single-thread 16–256 B:** v2 ~5.3 ns, on par with `operator new`; v1 ~7.4 ns (~29% slower). Size barely matters on this alloc+free microbench.
 
 ## API
 
-`hmp::FixedSizePool` (v1 / central heap) and `hmp::ThreadCachePool` (v2 TLS wrapper) — include [`include/memory_pool.h`](include/memory_pool.h). Design: [`docs/design_threadcache.md`](docs/design_threadcache.md).
+Include [`include/memory_pool.h`](include/memory_pool.h).
 
 | Method | Description |
 | --- | --- |
-| `FixedSizePool(block_size, blocks_per_chunk = 64, alignment = alignof(max_align_t))` | `block_size` is raised to at least `sizeof(void*)` and rounded up to a multiple of `alignment`. `alignment` is at least `alignof(max_align_t)` and a power of two. |
-| `void* allocate()` | One aligned block of `block_size()` bytes. Throws `std::bad_alloc` on failure. |
-| `void deallocate(void* p)` | Returns a block to the pool. `nullptr` is a no-op. In Debug, foreign / misaligned / double-free pointers throw. |
-| `const PoolStats& stats() const` | Counters below. |
-| `block_size()` / `alignment()` | Effective (normalized) values. |
-| `ThreadCachePool(...)` | Same size/align rules; extra `batch_size` (default 32). Fast path is per-thread freelist; `FixedSizePool` is the locked central heap. |
-| `ThreadCachePool::stats()` | By value. `cache_hits` / `cache_misses` count TLS vs central-heap trips. |
+| `FixedSizePool(block_size, blocks_per_chunk = 64, alignment = alignof(max_align_t))` | `block_size` ≥ `sizeof(void*)` and a multiple of `alignment`. `alignment` ≥ `max_align_t` and a power of two. |
+| `void* allocate()` / `void deallocate(void*)` | One aligned block. `nullptr` free is a no-op. Debug: foreign / misaligned / double-free throw. |
+| `allocate_bulk` / `deallocate_bulk` | One lock, *n* blocks — used by v2 as the central heap. |
+| `stats()` / `block_size()` / `alignment()` | v1 `stats()` is a const ref; v2 returns a snapshot (`cache_hits` / `cache_misses` are TLS vs central). |
+| `ThreadCachePool(..., batch_size = 32)` | Same size rules. Fast path is `thread_local`; miss fills `batch` blocks, overflow returns a batch. |
+| `pool.make_unique<T>(args...)` | Placement-new in one block; `PoolDeleter` runs `~T()` then `deallocate`. Throws `std::bad_alloc` if `sizeof(T)` / `alignof(T)` do not fit. Pool must outlive the `unique_ptr`. |
+| `PoolAllocator<T, Pool>` | `allocate(n)` uses **one** pool block; requires `n * sizeof(T) ≤ block_size`. `std::list` rebinds to the node type — size the pool for the **node**, not `T`. Compatibility hook, not an automatic win over `std::allocator` (see list bench in [`docs/bench_results.md`](docs/bench_results.md)). |
 
-`PoolStats`: `alloc_count`, `free_count`, `cache_hits`, `cache_misses`, `current_bytes`, `peak_bytes` (high-water mark of `current_bytes`), `total_bytes_served` (cumulative; `deallocate` does not decrease it).
+`PoolStats`: `alloc_count`, `free_count`, `cache_hits`, `cache_misses`, `current_bytes`, `peak_bytes`, `total_bytes_served` (cumulative; `deallocate` does not decrease it).
 
 ```cpp
 #include "memory_pool.h"
+#include <list>
+#include <vector>
 
-hmp::FixedSizePool pool(64);          // 64-byte blocks, default chunk/alignment
-void* p = pool.allocate();
-pool.deallocate(p);
+hmp::ThreadCachePool pool(128);
 
-const auto& s = pool.stats();
-// s.peak_bytes, s.total_bytes_served, s.current_bytes, ...
+auto obj = pool.make_unique<int>(42);
+
+hmp::PoolAllocator<int, hmp::ThreadCachePool> alloc(pool);
+std::list<int, decltype(alloc)> nodes(alloc);   // one block per list node
+nodes.push_back(1);
+
+std::vector<int, decltype(alloc)> buf(alloc);   // all elements in one block
+buf.reserve(16);
 ```
 
 ### Example output (`./build/pool_demo`)
@@ -66,7 +93,23 @@ highperf_memory_pool demo
   total_bytes_served : 640000
 ```
 
-`peak_bytes` / `total_bytes_served` = 10000 × 64. `current_bytes` is 0 after the matching frees. `cache_misses` is 10048 because the pool grows in chunks of 64 (`ceil(10000/64) × 64`).
+`peak_bytes` / `total_bytes_served` = 10000 × 64. `current_bytes` is 0 after the matching frees. `cache_misses` is 10048 because v1 grows in chunks of 64 (`ceil(10000/64) × 64`).
+
+## Build
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+## Run
+
+```bash
+./build/pool_demo      # demo + live stats
+ctest --test-dir build # unit tests
+./build/pool_bench     # benchmark (requires google-benchmark / libbenchmark-dev)
+./examples/run_scene_demo.sh   # order book + RTOS queue: new vs pool (see docs/demo.md)
+```
 
 ## Sanitizers (ASan / UBSan)
 
@@ -100,7 +143,7 @@ ctest --test-dir build-asan -C Debug --output-on-failure
 
 ## Status
 
-Iteration v1 (single-threaded freelist + global lock) is in place. See [`PLAN.md`](PLAN.md) for the 14-day roadmap to a thread-cached, benchmark-backed portfolio-ready allocator.
+v1 central heap + v2 `ThreadCachePool` are in place, with STL adapters and published numbers. See [`PLAN.md`](PLAN.md) for the remaining demo / CI / portfolio days.
 
 ## License
 

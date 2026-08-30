@@ -149,15 +149,17 @@ v2 的 CPU ns/op 在 1–8 线程保持 ~5.3 ns；v1 在 2 线程（本机满核
 
 ## Day 9 — 打磨 API + 文档
 
-- [ ] 提供 `unique_ptr` 风格接口：`pool.make_unique<T>()` / 自定义 deleter
-- [ ] 增加 `Allocator` 适配器，使其可接入 `std::vector`/`std::list`（演示 STL 兼容）
-- [ ] 完善 README：设计图、API 表、benchmark 结论、使用场景
+- [x] 提供 `unique_ptr` 风格接口：`pool.make_unique<T>()` / 自定义 deleter
+- [x] 增加 `Allocator` 适配器，使其可接入 `std::vector`/`std::list`（演示 STL 兼容）
+- [x] 完善 README：设计图、API 表、benchmark 结论、使用场景
 
 ## Day 10 — 真实场景 demo（对标客户需求）
 
-- [ ] 做一个 `examples/order_book_sim.cpp`：用内存池给订单对象分配，对比默认 new 的吞吐/峰值 RSS
-- [ ] 或 `examples/rtos_task_queue.cpp`：模拟 RTOS 任务节点池化分配（嵌入式方向）
-- [ ] 录 1 分钟演示：切换池化/非池化，读出耗时与内存差
+- [x] 做一个 `examples/order_book_sim.cpp`：用内存池给订单对象分配，对比默认 new 的吞吐/峰值 RSS
+- [x] 或 `examples/rtos_task_queue.cpp`：模拟 RTOS 任务节点池化分配（嵌入式方向）
+- [x] 录 1 分钟演示：切换池化/非池化，读出耗时与内存差
+
+脚本 [`examples/run_scene_demo.sh`](examples/run_scene_demo.sh)，口播稿和本机数字见 [`docs/demo.md`](docs/demo.md)。订单 1e6 ops：new 162 M/s / 5224 KB RSS → pool 192 M/s / 6812 KB；RTOS 5e5 ops：271 M/s → 355 M/s。
 
 ## Day 11 — 质量门 + CI 加固
 

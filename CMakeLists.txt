@@ -39,6 +39,12 @@ target_include_directories(memPool PUBLIC include)
 add_executable(pool_demo examples/demo.cpp)
 target_link_libraries(pool_demo PRIVATE memPool)
 
+add_executable(order_book_sim examples/order_book_sim.cpp)
+target_link_libraries(order_book_sim PRIVATE memPool)
+
+add_executable(rtos_task_queue examples/rtos_task_queue.cpp)
+target_link_libraries(rtos_task_queue PRIVATE memPool)
+
 # 单元测试（使用 Catch2 单头，若未安装则 fetch）
 include(FetchContent)
 FetchContent_Declare(
@@ -58,6 +64,8 @@ catch_discover_tests(pool_tests DISCOVERY_MODE PRE_TEST)
 if(ENABLE_SANITIZERS AND MSVC)
     hmp_deploy_msvc_asan_to(pool_tests)
     hmp_deploy_msvc_asan_to(pool_demo)
+    hmp_deploy_msvc_asan_to(order_book_sim)
+    hmp_deploy_msvc_asan_to(rtos_task_queue)
 endif()
 
 # Google Benchmark（可选，find_package 失败则跳过）
@@ -87,7 +95,7 @@ endif()
 
 set(_hmp_json "[\n")
 set(_hmp_first TRUE)
-foreach(_hmp_tgt memPool pool_demo pool_tests)
+foreach(_hmp_tgt memPool pool_demo pool_tests order_book_sim rtos_task_queue)
     if(NOT TARGET ${_hmp_tgt})
         continue()
     endif()

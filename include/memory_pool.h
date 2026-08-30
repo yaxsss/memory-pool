@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <new>
+#include <utility>
 #include <vector>
 
 #ifndef NDEBUG
@@ -30,6 +32,96 @@ struct PoolStats {
     std::size_t current_bytes{0};       // 当前已分配、尚未归还的字节数
     std::size_t peak_bytes{0};          // current_bytes 历史峰值
     std::size_t total_bytes_served{0};  // 累计交给调用方的字节数（deallocate 不回退）
+};
+
+template<class T, class Pool>
+class PoolDeleter {
+public:
+    PoolDeleter() = default;
+    explicit PoolDeleter(Pool* pool) noexcept : pool_(pool) {}
+
+    void operator()(T* p) const noexcept {
+        if (!p) {
+            return;
+        }
+        p->~T();
+        if (pool_) {
+            pool_->deallocate(p);
+        }
+    }
+
+    Pool* pool() const noexcept { return pool_; }
+
+private:
+    Pool* pool_{nullptr};
+};
+
+template<class T, class Pool, class... Args>
+std::unique_ptr<T, PoolDeleter<T, Pool>> make_pooled(Pool& pool, Args&&... args) {
+    if (sizeof(T) > pool.block_size() || alignof(T) > pool.alignment()) {
+        throw std::bad_alloc();
+    }
+    void* raw = pool.allocate();
+    T* obj = nullptr;
+    try {
+        obj = ::new (raw) T(std::forward<Args>(args)...);
+    } catch (...) {
+        pool.deallocate(raw);
+        throw;
+    }
+    return std::unique_ptr<T, PoolDeleter<T, Pool>>(obj, PoolDeleter<T, Pool>(&pool));
+}
+
+// 固定块分配器：一次 allocate(n) 必须整段落进一个 block（list 节点 n=1；vector 需 n*sizeof(T) <= block_size）。
+template<class T, class Pool>
+class PoolAllocator {
+public:
+    using value_type = T;
+    using propagate_on_container_copy_assignment = std::true_type;
+    using propagate_on_container_move_assignment = std::true_type;
+    using propagate_on_container_swap = std::true_type;
+    using is_always_equal = std::false_type;
+
+    template<class U>
+    struct rebind {
+        using other = PoolAllocator<U, Pool>;
+    };
+
+    explicit PoolAllocator(Pool& pool) noexcept : pool_(&pool) {}
+
+    template<class U>
+    PoolAllocator(const PoolAllocator<U, Pool>& other) noexcept : pool_(other.pool_) {}
+
+    [[nodiscard]] T* allocate(std::size_t n) {
+        if (n == 0) {
+            return nullptr;
+        }
+        if (n > pool_->block_size() / sizeof(T) || alignof(T) > pool_->alignment()) {
+            throw std::bad_alloc();
+        }
+        return static_cast<T*>(pool_->allocate());
+    }
+
+    void deallocate(T* p, std::size_t) noexcept {
+        if (p) {
+            pool_->deallocate(p);
+        }
+    }
+
+    template<class U>
+    bool operator==(const PoolAllocator<U, Pool>& other) const noexcept {
+        return pool_ == other.pool_;
+    }
+
+    template<class U>
+    bool operator!=(const PoolAllocator<U, Pool>& other) const noexcept {
+        return !(*this == other);
+    }
+
+private:
+    template<class, class>
+    friend class PoolAllocator;
+    Pool* pool_{nullptr};
 };
 
 // 固定大小内存池：每次 allocate() 返回 block_size 字节的对齐块。
@@ -57,6 +149,11 @@ public:
     const PoolStats& stats() const { return stats_; }
     std::size_t      block_size() const { return block_size_; }
     std::size_t      alignment() const { return alignment_; }
+
+    template<class T, class... Args>
+    std::unique_ptr<T, PoolDeleter<T, FixedSizePool>> make_unique(Args&&... args) {
+        return make_pooled<T>(*this, std::forward<Args>(args)...);
+    }
 
 private:
     void  grow();                  // 申请一个新 chunk 并挂到 freelist
@@ -98,6 +195,11 @@ public:
     std::size_t block_size() const { return central_.block_size(); }
     std::size_t alignment() const { return central_.alignment(); }
     std::size_t batch_size() const { return batch_size_; }
+
+    template<class T, class... Args>
+    std::unique_ptr<T, PoolDeleter<T, ThreadCachePool>> make_unique(Args&&... args) {
+        return make_pooled<T>(*this, std::forward<Args>(args)...);
+    }
 
 private:
     struct alignas(64) Cache {
