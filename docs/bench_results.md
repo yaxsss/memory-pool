@@ -141,9 +141,9 @@ BM_List_V2Alloc_MT/real_time/threads:8        21.1 ns         44.5 ns     389067
 | 场景 | 结论 |
 | --- | --- |
 | 单线程立刻释放、16–256 B | v1 ~7.4 ns；v2 ~5.3 ns（比 v1 快 ~29%，与 `new` 持平）；与块大小无关 |
-| 2 线程抢同一分配器 | v1 锁争用；v2 TLS 几乎不减速（CPU ns 持平，吞吐翻倍） |
+| 2 线程 | v1 抢同一把 `LockedPool`；v2 每线程 `get()` 自己的池，无锁争用 |
 | 4/8 线程 / 2 核 | 过订阅；比的是吞吐封顶，不是「8 核线性」 |
-| 跨线程释放过多 | TLS 超过 `2 × batch` 会 `deallocate_bulk` 回中心堆 |
-| `std::list` + Allocator（每线程多张 list 常驻） | 单线程 v2 ~188 M/s vs `std` ~117；2 线程 v2 368 vs `std` 227 vs v1 9.8。热路径 TLS 命中，不再每轮建毁一张大 list |
+| 跨线程共享 | 用 `LockedPool`。`ThreadCachePool` 的引用不要交给别的线程 |
+| `std::list` + Allocator（每线程多张 list 常驻） | 单线程 v2 ~188 M/s vs `std` ~117；2 线程 v2 368 vs `std` 227 vs v1 9.8 |
 
 对外一句话优先用：**64 字节、2 线程真争用，v1 69.6 ns → v2 2.77 ns**。需要贴 PLAN 句式时用 8 并发 25.9 ns → 2.86 ns，并注明 2 核过订阅。

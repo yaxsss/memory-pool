@@ -115,27 +115,27 @@ BM_PoolAllocFree/256          7.39 ns         7.35 ns     94673957
 
 ## Day 6 — ThreadCache 设计（v2 开始）
 
-- [x] 设计：`ThreadCache`（TLS freelist，无锁快速路径）+ `CentralHeap`（加锁补给）
+- [x] 设计：`FixedSizePool` 核心；`LockedPool` = mutex + 核心；`ThreadCachePool` = 本线程 `get` / `get_for` + 核心
 - [x] 写设计文档 `docs/design_threadcache.md`：状态图/流程图（可用 mermaid）
-- [x] 新增接口 `ThreadCachePool` 包装，保持 `FixedSizePool` 作为中心堆
-- 学习点：TLS、无锁 freelist、false sharing（缓存行对齐 `alignas(64)`）
+- [x] `ThreadCachePool` 包含 `FixedSizePool`；`get(bytes)` 按本线程尺寸表取出
+- 学习点：`thread_local`、组合优于再写一套 freelist
 
 ## Day 7 — ThreadCache 实现（上）
 
-- [x] 实现每线程 freelist（C++20 `thread_local`），快路径无锁
-- [x] 当本地空闲不足时，向 CentralHeap 批量领取（batch = 16/32 块）
-- [x] 写测试：多线程分配/释放正确性（std::thread × N）
+- [x] 每线程 `get()` 一份 `FixedSizePool`，快路径无额外锁
+- [x] 多线程共享走 `LockedPool`
+- [x] 写测试：每线程 `get()` 正确性；`LockedPool` 跨线程 alloc/free
 
 ## Day 8 — ThreadCache 实现（下）+ 竞争基准
 
-- [x] 实现批量归还 CentralHeap，统计 cache_hits / cache_misses
-- [x] 新增 benchmark：1/2/4/8 线程并发分配，对比 v1(全局锁) vs v2(ThreadCache)
+- [x] 统计走 `FixedSizePool::stats()`（`cache_misses` = grow 出的块数）
+- [x] 新增 benchmark：1/2/4/8 线程并发分配，对比 v1(全局锁) vs v2(每线程 get)
 - [x] 记录"线程数↑ 时 v2 延迟几乎不变，v1 线性恶化"的曲线数据
-- 学习点：perf / `std::atomic`、避免 false sharing、批量转移降低锁次数
+- 学习点：`thread_local` 隔离 vs 全局锁争用
 
 ### Day 8 证据 — 竞争曲线（2026-08-30，2 逻辑 CPU）
 
-64 B alloc+free，`UseRealTime`。v2 热路径只写 TLS（命中/统计不再打共享原子）。完整表与图：[`docs/bench_results.md`](docs/bench_results.md)。
+64 B alloc+free，`UseRealTime`。v2 每线程 `get()` 一份池。完整表与图：[`docs/bench_results.md`](docs/bench_results.md)。
 
 | threads | v1 real ns/op | v2 real ns/op | v1 M/s | v2 M/s | v2 CPU ns/op |
 | ---: | ---: | ---: | ---: | ---: | ---: |

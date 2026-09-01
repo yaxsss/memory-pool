@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
             args.ops, args.max_live, [](const Order& src) { return new Order(src); },
             [](Order* p) { delete p; });
     } else {
-        hmp::ThreadCachePool pool(sizeof(Order) < 64 ? 64 : sizeof(Order));
+        auto& pool = hmp::ThreadCachePool::get_for<Order>();
         run_churn(
             args.ops, args.max_live,
             [&](const Order& src) {
@@ -123,7 +123,6 @@ int main(int argc, char** argv) {
         std::cout << "allocator           : ThreadCachePool (" << pool.block_size()
                   << " B blocks)\n";
         std::cout << "pool peak_bytes     : " << st.peak_bytes << "\n";
-        std::cout << "pool cache_hits     : " << st.cache_hits << "\n";
         std::cout << "pool cache_misses   : " << st.cache_misses << "\n";
     }
 

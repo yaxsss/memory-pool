@@ -1,4 +1,4 @@
-// Google Benchmark：对比 FixedSizePool 与默认 operator new/delete 的吞吐。
+// Google Benchmark：对比 LockedPool 与默认 operator new/delete 的吞吐。
 // 编译前提：find_package(benchmark) 成功（CMake 会自动跳过若未安装）。
 #include "memory_pool.h"
 
@@ -18,7 +18,7 @@ static void BM_DefaultAllocFree(benchmark::State& state) {
 BENCHMARK(BM_DefaultAllocFree)->RangeMultiplier(2)->Range(16, 256);
 
 static void BM_PoolAllocFree(benchmark::State& state) {
-    hmp::FixedSizePool pool(state.range(0));
+    hmp::LockedPool pool(state.range(0));
     for (auto _ : state) {
         void* p = pool.allocate();
         benchmark::DoNotOptimize(p);
@@ -28,7 +28,7 @@ static void BM_PoolAllocFree(benchmark::State& state) {
 BENCHMARK(BM_PoolAllocFree)->RangeMultiplier(2)->Range(16, 256);
 
 static void BM_V2_AllocFree(benchmark::State& state) {
-    hmp::ThreadCachePool pool(state.range(0));
+    auto& pool = hmp::ThreadCachePool::get(state.range(0));
     for (auto _ : state) {
         void* p = pool.allocate();
         benchmark::DoNotOptimize(p);
@@ -41,14 +41,13 @@ namespace {
 
 constexpr std::size_t kContendedBlock = 64;
 
-hmp::FixedSizePool& shared_v1() {
-    static hmp::FixedSizePool pool(kContendedBlock);
+hmp::LockedPool& shared_v1() {
+    static hmp::LockedPool pool(kContendedBlock);
     return pool;
 }
 
-hmp::ThreadCachePool& shared_v2() {
-    static hmp::ThreadCachePool pool(kContendedBlock);
-    return pool;
+hmp::ThreadCachePool& thread_v2() {
+    return hmp::ThreadCachePool::get(kContendedBlock);
 }
 
 void alloc_free_once(auto& pool) {
@@ -75,7 +74,7 @@ BENCHMARK(BM_V1_ContendedAllocFree)
     ->Unit(benchmark::kNanosecond);
 
 static void BM_V2_ContendedAllocFree(benchmark::State& state) {
-    auto& pool = shared_v2();
+    auto& pool = thread_v2();
     for (auto _ : state) {
         alloc_free_once(pool);
     }
@@ -90,7 +89,7 @@ BENCHMARK(BM_V2_ContendedAllocFree)
     ->Unit(benchmark::kNanosecond);
 
 // 每线程同时持有多张 list（节点一直占着）；热路径对每张 list 做 push_back + pop_front。
-// 128 B 块覆盖 list 节点。v1/v2 多线程仍共享同一把池。
+// 128 B 块覆盖 list 节点。v1 多线程共享一把 LockedPool；v2 每线程 get() 自己的池。
 namespace list_bench {
 
 constexpr std::size_t kListBlock    = 128;
@@ -136,14 +135,13 @@ std::vector<List> make_live_lists(int nlists, int nodes, Alloc alloc) {
     return lists;
 }
 
-hmp::FixedSizePool& shared_v1() {
-    static hmp::FixedSizePool pool(kListBlock);
+hmp::LockedPool& shared_v1() {
+    static hmp::LockedPool pool(kListBlock);
     return pool;
 }
 
-hmp::ThreadCachePool& shared_v2() {
-    static hmp::ThreadCachePool pool(kListBlock);
-    return pool;
+hmp::ThreadCachePool& thread_v2() {
+    return hmp::ThreadCachePool::get(kListBlock);
 }
 
 } // namespace list_bench
@@ -159,9 +157,9 @@ static void BM_List_StdAlloc(benchmark::State& state) {
 BENCHMARK(BM_List_StdAlloc)->Arg(4)->Arg(8)->Arg(16);
 
 static void BM_List_V1Alloc(benchmark::State& state) {
-    const int          nlists = static_cast<int>(state.range(0));
-    hmp::FixedSizePool pool(list_bench::kListBlock);
-    using Alloc = hmp::PoolAllocator<int, hmp::FixedSizePool>;
+    const int       nlists = static_cast<int>(state.range(0));
+    hmp::LockedPool pool(list_bench::kListBlock);
+    using Alloc = hmp::PoolAllocator<int, hmp::LockedPool>;
     Alloc alloc(pool);
     auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         nlists, list_bench::kNodesPerList, alloc);
@@ -175,7 +173,7 @@ BENCHMARK(BM_List_V1Alloc)->Arg(4)->Arg(8)->Arg(16);
 static void BM_List_V2Alloc(benchmark::State& state) {
     const int nlists = static_cast<int>(state.range(0));
     // 单线程、多张 list，共用这一把 ThreadCachePool。
-    hmp::ThreadCachePool pool(list_bench::kListBlock);
+    auto& pool  = hmp::ThreadCachePool::get(list_bench::kListBlock);
     using Alloc = hmp::PoolAllocator<int, hmp::ThreadCachePool>;
     Alloc alloc(pool);
     auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
@@ -198,7 +196,7 @@ static void BM_List_StdAlloc_MT(benchmark::State& state) {
 BENCHMARK(BM_List_StdAlloc_MT)->Threads(1)->Threads(2)->Threads(4)->Threads(8)->UseRealTime();
 
 static void BM_List_V1Alloc_MT(benchmark::State& state) {
-    using Alloc = hmp::PoolAllocator<int, hmp::FixedSizePool>;
+    using Alloc = hmp::PoolAllocator<int, hmp::LockedPool>;
     Alloc alloc(list_bench::shared_v1());
     auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         list_bench::kMtLists, list_bench::kNodesPerList, alloc);
@@ -211,7 +209,7 @@ BENCHMARK(BM_List_V1Alloc_MT)->Threads(1)->Threads(2)->Threads(4)->Threads(8)->U
 
 static void BM_List_V2Alloc_MT(benchmark::State& state) {
     using Alloc = hmp::PoolAllocator<int, hmp::ThreadCachePool>;
-    Alloc alloc(list_bench::shared_v2());
+    Alloc alloc(list_bench::thread_v2());
     auto  lists = list_bench::make_live_lists<std::list<int, Alloc>>(
         list_bench::kMtLists, list_bench::kNodesPerList, alloc);
     for (auto _ : state) {

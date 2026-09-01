@@ -25,7 +25,19 @@ int main() {
         CHECK(pool.stats().free_count == 2);
     }
     {
-        hmp::FixedSizePool pool(40, 8, 64);
+        hmp::LockedPool pool(32);
+        void*           p1 = pool.allocate();
+        void*           p2 = pool.allocate();
+        CHECK(p1 != nullptr);
+        CHECK(p2 != nullptr);
+        CHECK(p1 != p2);
+        pool.deallocate(p1);
+        pool.deallocate(p2);
+        CHECK(pool.stats().alloc_count == 2);
+        CHECK(pool.stats().free_count == 2);
+    }
+    {
+        hmp::LockedPool pool(40, 8, 64);
         CHECK(pool.block_size() == 64);
         void* ptrs[16];
         for (int i = 0; i < 16; ++i) {
@@ -38,7 +50,7 @@ int main() {
     }
     {
         // 批量 + 统计
-        hmp::FixedSizePool pool(128);
+        hmp::LockedPool pool(128);
         for (int i = 0; i < 1000; ++i) pool.deallocate(pool.allocate());
         CHECK(pool.stats().alloc_count == 1000);
         CHECK(pool.stats().free_count == 1000);

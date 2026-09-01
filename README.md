@@ -2,28 +2,31 @@
 
 > High-performance, thread-friendly fixed-size memory pool for C++20 — built as a portfolio piece for freelance C++ engagements (quant / embedded / low-latency).
 
-`FixedSizePool` (v1) + `ThreadCachePool` (v2 TLS cache) serve **one fixed block size** from chunked batches:
+`FixedSizePool` is the unsynchronized core (chunks, freelist, grow, stats). `LockedPool` is that core plus a mutex. `ThreadCachePool` is a per-thread `FixedSizePool`, obtained with `ThreadCachePool::get(bytes)`: one object per system-aligned block size **on this thread**.
 
 - **O(1)** allocate/free on the common path
-- Configurable block size, blocks-per-chunk, alignment (block size is rounded up)
-- **Statistics**: alloc/free, cache hits/misses, current / peak / total bytes served
+- Configurable block size and blocks-per-chunk; default alignment is pointer-sized (8 on 64-bit, 4 on 32-bit). Pass a larger `alignment` when you need 16/32/64.
+- **Statistics**: alloc/free, cache misses (blocks grown), current / peak / total bytes served
 - `make_unique<T>()` and `PoolAllocator` for RAII / STL node containers
 - Catch2 tests + ASan/UBSan; Google Benchmark vs `operator new` and v1 vs v2
 
 ## Design
 
-v1: one freelist + one mutex (correctness / central heap).  
-v2: per-thread freelist; the lock is only taken to move a **batch** to/from `FixedSizePool`.
+`FixedSizePool`: one freelist, no lock.  
+`LockedPool`: mutex, then call the inner `FixedSizePool`.  
+`ThreadCachePool`: `get` / `get_for` on this thread; allocate/deallocate forward to the inner `FixedSizePool`. Do not share the reference across threads.
 
 ```mermaid
 flowchart LR
-    T1["Thread A — TLS"]
-    T2["Thread B — TLS"]
-    CH["CentralHeap — FixedSizePool + mutex"]
+    T1["Thread A get()"]
+    T2["Thread B get()"]
+    F1["FixedSizePool"]
+    F2["FixedSizePool"]
     OS["aligned_alloc"]
-    T1 -->|"miss: allocate_bulk"| CH
-    T2 -->|"overflow: deallocate_bulk"| CH
-    CH --> OS
+    T1 --> F1
+    T2 --> F2
+    F1 --> OS
+    F2 --> OS
 ```
 
 Full write-up: [`docs/design_threadcache.md`](docs/design_threadcache.md).
@@ -33,7 +36,7 @@ Full write-up: [`docs/design_threadcache.md`](docs/design_threadcache.md).
 | Fits | Does not fit |
 | --- | --- |
 | Same-sized nodes: order/book entries, session objects, RTOS task structs | A drop-in `malloc` for arbitrary sizes |
-| Many threads hitting one allocator (v2) | One `ThreadCachePool` serving 16 B and 256 B at once — use two pools, and do not alternate them on the same thread |
+| Many threads each calling `get()` (v2) or sharing a `LockedPool` (v1) | A drop-in `malloc` — `get(bytes)` makes one pool per rounded size, not a general heap |
 | `std::list` / other **node** containers via `PoolAllocator` | Growing `std::vector` past one block (`n * sizeof(T)` must fit in `block_size`) |
 | Deterministic block size and alignment | Destroying the pool while `unique_ptr`s or containers still hold blocks |
 
@@ -51,11 +54,12 @@ Include [`include/memory_pool.h`](include/memory_pool.h).
 
 | Method | Description |
 | --- | --- |
-| `FixedSizePool(block_size, blocks_per_chunk = 64, alignment = alignof(max_align_t))` | `block_size` ≥ `sizeof(void*)` and a multiple of `alignment`. `alignment` ≥ `max_align_t` and a power of two. |
-| `void* allocate()` / `void deallocate(void*)` | One aligned block. `nullptr` free is a no-op. Debug: foreign / misaligned / double-free throw. |
-| `allocate_bulk` / `deallocate_bulk` | One lock, *n* blocks — used by v2 as the central heap. |
-| `stats()` / `block_size()` / `alignment()` | v1 `stats()` is a const ref; v2 returns a snapshot (`cache_hits` / `cache_misses` are TLS vs central). |
-| `ThreadCachePool(..., batch_size = 32)` | Same size rules. Fast path is `thread_local`; miss fills `batch` blocks, overflow returns a batch. |
+| `FixedSizePool(block_size, blocks_per_chunk = 64, alignment = alignof(void*))` | Unsynchronized core. `block_size` ≥ `sizeof(void*)` and a multiple of `alignment`. `alignment` ≥ `alignof(void*)` and a power of two. |
+| `LockedPool(...)` | Same constructor args. Mutex, then forward to an inner `FixedSizePool`. |
+| `ThreadCachePool::get(bytes, blocks_per_chunk = 64)` / `get_for<T>()` | Per-thread table. Alignment is `alignof(void*)`. `block` is rounded up to that alignment (20 → 24 on 64-bit). Same size on the same thread → same pool. Extra `blocks_per_chunk` applies only on first create. Inner pool is a `FixedSizePool`. Do not share the reference across threads. |
+| `pool.reserve(n)` | Grow chunks until at least `n` blocks exist. |
+| `void* allocate()` / `void deallocate(void*)` | One aligned block. `nullptr` free is a no-op. Debug: foreign / misaligned / double-free throw. Free must go back to **the same** pool object. |
+| `stats()` / `block_size()` / `alignment()` | `FixedSizePool` and `ThreadCachePool` return `const PoolStats&`. `LockedPool` copies under the mutex. `cache_misses` is the number of blocks grown. |
 | `pool.make_unique<T>(args...)` | Placement-new in one block; `PoolDeleter` runs `~T()` then `deallocate`. Throws `std::bad_alloc` if `sizeof(T)` / `alignof(T)` do not fit. Pool must outlive the `unique_ptr`. |
 | `PoolAllocator<T, Pool>` | `allocate(n)` uses **one** pool block; requires `n * sizeof(T) ≤ block_size`. `std::list` rebinds to the node type — size the pool for the **node**, not `T`. Compatibility hook, not an automatic win over `std::allocator` (see list bench in [`docs/bench_results.md`](docs/bench_results.md)). |
 
@@ -66,7 +70,7 @@ Include [`include/memory_pool.h`](include/memory_pool.h).
 #include <list>
 #include <vector>
 
-hmp::ThreadCachePool pool(128);
+auto& pool = hmp::ThreadCachePool::get(128);
 
 auto obj = pool.make_unique<int>(42);
 
@@ -143,7 +147,7 @@ ctest --test-dir build-asan -C Debug --output-on-failure
 
 ## Status
 
-**v0.1.0.** v1 central heap + v2 `ThreadCachePool` are in place, with STL adapters and published numbers.
+**v0.1.0.** `FixedSizePool` is the core; `LockedPool` and `ThreadCachePool` compose it. STL adapters and published numbers included.
 
 Style: [`.clang-format`](.clang-format) (`bash scripts/check_format.sh`). CI on `main`/`master` runs Release + ASan/UBSan + tests + demos + a benchmark smoke. See [`PLAN.md`](PLAN.md) for remaining portfolio days.
 

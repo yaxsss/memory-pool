@@ -7,7 +7,7 @@ int main() {
     constexpr std::size_t kBlock = 64;
     constexpr std::size_t kN     = 10000;
 
-    hmp::FixedSizePool pool(kBlock);
+    hmp::LockedPool pool(kBlock);
 
     std::vector<void*> ptrs;
     ptrs.reserve(kN);

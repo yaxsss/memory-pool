@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
             args.ops, args.max_live, [] { return new Task{}; }, [](Task* t) { delete t; });
         std::cout << "allocator           : operator new/delete\n";
     } else {
-        hmp::ThreadCachePool pool(sizeof(Task) < 32 ? 32 : sizeof(Task));
+        auto& pool = hmp::ThreadCachePool::get_for<Task>();
         run_ready_queue(
             args.ops, args.max_live,
             [&] {

@@ -33,7 +33,7 @@ add_library(memPool
     src/memory_pool.cpp
     src/thread_cache_pool.cpp
 )
-target_include_directories(memPool PUBLIC include)
+target_include_directories(memPool PUBLIC include PRIVATE src)
 
 # 示例：演示分配/释放
 add_executable(pool_demo examples/demo.cpp)
